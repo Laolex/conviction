@@ -75,7 +75,7 @@ const results = [];
 for (const [name, path] of pages) {
   const before = errors.length;
   await cdp("Page.navigate", { url: WEB + path });
-  await new Promise((r) => setTimeout(r, 3500));
+  await new Promise((r) => setTimeout(r, Number(process.env.WAIT ?? 3500)));
   if (name === "room-lab") {
     await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll(".rev input[type=checkbox]")].slice(0,2).forEach(c=>c.click())` });
     await new Promise((r) => setTimeout(r, 500));
