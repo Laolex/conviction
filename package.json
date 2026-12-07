@@ -1,0 +1,20 @@
+{
+  "name": "conviction",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Conviction: collaborative research and individually signed execution on Solana prediction markets (Devnet only).",
+  "license": "UNLICENSED",
+  "packageManager": "pnpm@9.15.4",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "copy-lint": "node scripts/copy-lint.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vitest": "3.2.4",
+    "tsx": "4.20.6",
+    "@types/node": "22.19.1"
+  }
+}

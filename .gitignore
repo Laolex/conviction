@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.next/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+# Never commit key material
+*.keypair.json
+*-keypair.json
+id.json
+secrets/

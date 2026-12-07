@@ -1,0 +1,16 @@
+{
+ "rpc": "https://api.devnet.solana.com",
+ "slot": 530421839,
+ "at": "2026-12-07T09:46:36.934Z",
+ "mint_filter": {
+  "accounts": 11506,
+  "all_have_mint": true,
+  "ms": 3699
+ },
+ "authority_and_mint_filter": {
+  "authority": "ECNYh6fyFrf2nLZZJ6pghhLdqqwdwGA8V19vSrAo4JTS",
+  "accounts": 22,
+  "equals_client_side_filter": true,
+  "ms": 282
+ }
+}
