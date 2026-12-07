@@ -1,0 +1,126 @@
+{
+ "room": "5cf9e0e9-1ee7-4b2b-ab17-df47d99d9b8f",
+ "results": [
+  {
+   "name": "discover",
+   "path": "/",
+   "chars": 4678,
+   "newErrors": [],
+   "has": {
+    "signedIn": true,
+    "yesCol": false,
+    "observed": false,
+    "hypothetical": false,
+    "simulated": false,
+    "consistent": false,
+    "notEnabled": false
+   }
+  },
+  {
+   "name": "rooms",
+   "path": "/rooms",
+   "chars": 591,
+   "newErrors": [],
+   "has": {
+    "signedIn": true,
+    "yesCol": false,
+    "observed": false,
+    "hypothetical": false,
+    "simulated": false,
+    "consistent": false,
+    "notEnabled": false
+   }
+  },
+  {
+   "name": "room-dissent",
+   "path": "/rooms/5cf9e0e9-1ee7-4b2b-ab17-df47d99d9b8f",
+   "chars": 2182,
+   "newErrors": [],
+   "has": {
+    "signedIn": true,
+    "yesCol": true,
+    "observed": true,
+    "hypothetical": false,
+    "simulated": false,
+    "consistent": false,
+    "notEnabled": false
+   }
+  },
+  {
+   "name": "room-evidence",
+   "path": "/rooms/5cf9e0e9-1ee7-4b2b-ab17-df47d99d9b8f/evidence",
+   "chars": 1706,
+   "newErrors": [],
+   "has": {
+    "signedIn": true,
+    "yesCol": false,
+    "observed": true,
+    "hypothetical": false,
+    "simulated": false,
+    "consistent": false,
+    "notEnabled": false
+   }
+  },
+  {
+   "name": "room-lab",
+   "path": "/rooms/5cf9e0e9-1ee7-4b2b-ab17-df47d99d9b8f/scenarios",
+   "chars": 2535,
+   "newErrors": [],
+   "has": {
+    "signedIn": true,
+    "yesCol": false,
+    "observed": true,
+    "hypothetical": true,
+    "simulated": true,
+    "consistent": false,
+    "notEnabled": false
+   }
+  },
+  {
+   "name": "room-timeline",
+   "path": "/rooms/5cf9e0e9-1ee7-4b2b-ab17-df47d99d9b8f/timeline",
+   "chars": 1775,
+   "newErrors": [],
+   "has": {
+    "signedIn": true,
+    "yesCol": false,
+    "observed": false,
+    "hypothetical": false,
+    "simulated": false,
+    "consistent": false,
+    "notEnabled": false
+   }
+  },
+  {
+   "name": "room-verify",
+   "path": "/rooms/5cf9e0e9-1ee7-4b2b-ab17-df47d99d9b8f/verify",
+   "chars": 2921,
+   "newErrors": [],
+   "has": {
+    "signedIn": true,
+    "yesCol": false,
+    "observed": true,
+    "hypothetical": true,
+    "simulated": true,
+    "consistent": true,
+    "notEnabled": true
+   }
+  },
+  {
+   "name": "room-execute",
+   "path": "/rooms/5cf9e0e9-1ee7-4b2b-ab17-df47d99d9b8f/execute",
+   "chars": 1247,
+   "newErrors": [],
+   "has": {
+    "signedIn": true,
+    "yesCol": false,
+    "observed": false,
+    "hypothetical": false,
+    "simulated": false,
+    "consistent": false,
+    "notEnabled": true
+   }
+  }
+ ],
+ "errors": []
+}

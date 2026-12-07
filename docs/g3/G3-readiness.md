@@ -32,3 +32,15 @@ Each line is evidence, not a claim of design. "Open" means no evidence yet.
 | RPC primary (Helius) | Key provided by the team in `.env`; Devnet genesis check passes |
 | RPC secondary (OrbitFlare) | Key provided by the team in `.env`; requests from this machine return `-32404 IP not whitelisted` until the license whitelists this IP or switches to API Key Only mode |
 | A8 / A39 / A43 | Open until OrbitFlare answers |
+
+## Build status (2026-12-07, evening)
+
+| Item | Evidence |
+|---|---|
+| Engine | `packages/pmamm`: 224 tests pass |
+| API | `apps/api`: 13-step two-participant journey test passes against real Devnet reads (auth, CSRF, notices, rooms, invites, theses, idempotency, authorship, snapshots, evidence classes, challenges, forks, compare, verification, DB immutability) |
+| UI | Headless Chrome smoke test over all room surfaces with a seeded two-participant room: 0 JS errors; screenshots in `docs/g3/screens/` |
+| Bug found by tests | Event replay ordered `seq` as text (`seq::text` alias), so `10` sorted before `2`; fixed in the events endpoint and WebSocket replay |
+| Second RPC operator | OrbitFlare still refused (`IP not whitelisted`): this machine's public IP changed from 102.89.34.68 to 102.88.105.51. The public Solana Devnet RPC (different operator) is used as the second provider meanwhile, labeled in every result |
+| Not built | Execution (S7/S8), worker process and its DB roles, AI drafts, allow-list CLI. Deviations: Vite SPA instead of Next.js; verification rows written by the API process (no worker yet); authorship triggers not implemented (API checks authorship; immutability triggers are) |
+| Not tested with a real wallet | Sign-in via Phantom/Solflare `signMessage` (A25, A45) |
