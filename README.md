@@ -4,6 +4,8 @@ Collaborative research for Solana prediction markets. Two people investigate the
 theses, attach evidence, challenge each other's assumptions, capture a shared on-chain snapshot, fork scenarios from it,
 compare deterministic simulations, and check the provenance of everything afterwards. Solana **Devnet** only.
 
+**Live demo:** https://32-198-170-150.sslip.io (Solana Devnet; sign in with Phantom or Solflare set to Devnet).
+
 ## What works in this build
 - Wallet sign-in (Phantom or Solflare): the wallet signs a text message, never a transaction. Session cookie, CSRF token, Origin checks.
 - Discover: live pm-AMM markets read server-side from Devnet (filtered by curated creator and mUSDC collateral), with slot and age.

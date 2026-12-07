@@ -46,3 +46,16 @@ Each line is evidence, not a claim of design. "Open" means no evidence yet.
 | Not tested with a real wallet | Sign-in via Phantom/Solflare `signMessage` (A25, A45) |
 
 | A45 auth Chain ID line | **Resolved by failure in real use.** Phantom refused the genesis-based `Chain ID: solana:EtWT…` with "cannot be shown due to invalid formatting". Changed to the wallet-standard `solana:devnet` (matches `@solana/wallet-standard-chains`) |
+
+## Deployment (2026-12-07)
+
+| Item | State |
+|---|---|
+| Host | AWS Lightsail `memreda-demo` (us-east-1, 2 vCPU, 2 GB), static IP `32.198.170.150` (attached `memreda-demo-ip`) |
+| URL | https://32-198-170-150.sslip.io, Let's Encrypt certificate via Caddy (valid to 2027-03-07) |
+| Stack | `deploy/docker-compose.yml`: Postgres 16 (internal), API (internal), Caddy (80/443). Built on the host from commit `5b1521c` |
+| Live check | UI smoke over all 8 surfaces against the live URL: 0 JS errors, WebSocket live; screenshots in `docs/g3/screens-live/` |
+| memreda | Stopped with `docker compose down` (volumes kept: pgdata, objects, caddy-data, caddy-config). Backup on the operator machine: `~/memreda/var/aws/backup-20261207-1514/` (pg_dumpall, env, objects and caddy volumes) |
+| SSH | Lightsail firewall port 22 now allows `102.89.0.0/16` (existing) and `102.88.105.51/32` (added for this deploy). The memreda-demo key (exposed in a chat transcript) was removed from `authorized_keys`; access is by `~/conviction-secrets/conviction-deploy-ed25519` only |
+| AWS access used | Profile `civ0-staging` (SSO, account 087355356343), with the team's explicit permission. Only changes made: one Lightsail port-22 rule edit |
+| OrbitFlare | Team is whitelisting `32.198.170.150`. Until then the public Solana Devnet RPC is the second provider, labeled in results |
