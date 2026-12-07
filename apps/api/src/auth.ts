@@ -6,7 +6,6 @@ import { config } from "./config";
 import type { Db } from "./db";
 import { tx } from "./db";
 import { ApiError, bad, forbidden } from "./errors";
-import { GENESIS_HASH } from "@conviction/pmamm";
 
 export const COOKIE = "__Host-cv_session";
 const NONCE_TTL_MS = 5 * 60_000;
@@ -38,7 +37,8 @@ export function renderMessage(domain: string, origin: string, address: string, n
     "",
     `URI: ${origin}`,
     "Version: 1",
-    `Chain ID: solana:${GENESIS_HASH.slice(0, 32)}`,
+    // Wallet-standard chain identifier. Phantom rejects other forms (A45, found in real use on 2026-12-07).
+    "Chain ID: solana:devnet",
     `Nonce: ${nonce}`,
     `Issued At: ${iso(issuedAt)}`,
     `Expiration Time: ${iso(new Date(issuedAt.getTime() + NONCE_TTL_MS))}`,

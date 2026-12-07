@@ -81,12 +81,12 @@ Sign in to Conviction (Devnet). This signature does not authorize any transactio
 
 URI: <origin>
 Version: 1
-Chain ID: solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1
+Chain ID: solana:devnet
 Nonce: <nonce>
 Issued At: <RFC 3339 UTC, whole seconds, Z>
 Expiration Time: <Issued At + 5 minutes>
 ```
-- The Chain ID line uses the first 32 characters of the Devnet genesis hash (CAIP-2 style) and is a constant. **[A45]** the exact line format is checked against the wallet-adapter sign-in helper in G3.
+- The Chain ID line is the wallet-standard identifier `solana:devnet`. **[A45, resolved 2026-12-07]** the earlier genesis-hash form was rejected by Phantom ("invalid formatting") in real use.
 - The server stores the rendered text in `auth_nonces.message_text`. **The client never sends the message back.** It sends the `nonce` and the signature; the server reads the stored text and verifies against it, so the client cannot influence what was signed.
 - `address`: base58 text that decodes to exactly 32 bytes. `signature`: **standard base64 (RFC 4648, padded) only**, decoding to exactly 64 bytes. Anything else → `400 validation_error`.
 - Verification: ed25519 detached verification of the stored message's UTF-8 bytes under the 32-byte public key (`tweetnacl`). The wallet signs the raw bytes it was given by `signMessage`; wallets that wrap or prefix the message (some hardware-wallet off-chain message formats) are unsupported in V1 (**A25**).

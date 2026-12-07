@@ -44,3 +44,5 @@ Each line is evidence, not a claim of design. "Open" means no evidence yet.
 | Second RPC operator | OrbitFlare still refused (`IP not whitelisted`): this machine's public IP changed from 102.89.34.68 to 102.88.105.51. The public Solana Devnet RPC (different operator) is used as the second provider meanwhile, labeled in every result |
 | Not built | Execution (S7/S8), worker process and its DB roles, AI drafts, allow-list CLI. Deviations: Vite SPA instead of Next.js; verification rows written by the API process (no worker yet); authorship triggers not implemented (API checks authorship; immutability triggers are) |
 | Not tested with a real wallet | Sign-in via Phantom/Solflare `signMessage` (A25, A45) |
+
+| A45 auth Chain ID line | **Resolved by failure in real use.** Phantom refused the genesis-based `Chain ID: solana:EtWT…` with "cannot be shown due to invalid formatting". Changed to the wallet-standard `solana:devnet` (matches `@solana/wallet-standard-chains`) |
