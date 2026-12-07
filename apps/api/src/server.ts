@@ -64,5 +64,5 @@ export async function build(opts: { poll?: boolean } = {}) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  build().then(({ app }) => app.listen({ host: "127.0.0.1", port: config.port })).catch((e) => { console.error(redact(String(e?.stack ?? e))); process.exit(1); });
+  build().then(({ app }) => app.listen({ host: process.env.API_HOST ?? "127.0.0.1", port: config.port })).catch((e) => { console.error(redact(String(e?.stack ?? e))); process.exit(1); });
 }

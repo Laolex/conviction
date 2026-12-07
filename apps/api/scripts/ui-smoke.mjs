@@ -7,8 +7,8 @@ import { randomUUID } from "node:crypto";
 import nacl from "tweetnacl";
 import bs58 from "bs58";
 
-const WEB = "http://localhost:5173";
-const OUT = new URL("../../../docs/g3/screens/", import.meta.url).pathname;
+const WEB = process.env.WEB ?? "http://localhost:5173";
+const OUT = process.env.OUT ?? new URL("../../../docs/g3/screens/", import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
 
 async function call(user, method, path, body) {

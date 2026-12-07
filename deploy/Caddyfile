@@ -1,0 +1,23 @@
+# Single origin (ARCH 4.2): the SPA and /v1 (REST + WebSocket) share one host. {$SITE} gets a Let's Encrypt certificate.
+{$SITE} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://api.devnet.solana.com wss://api.devnet.solana.com https://*.solflare.com wss://*.solflare.com; frame-src https://connect.solflare.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+		-Server
+	}
+	handle /v1/* {
+		request_body {
+			max_size 256KB
+		}
+		reverse_proxy api:8787
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

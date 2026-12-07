@@ -1,0 +1,33 @@
+# Conviction public demo (Solana Devnet). Secrets come from deploy/.env.deploy (mode 600, never committed).
+# Only Caddy publishes ports; PostgreSQL and the API are on the internal network.
+name: conviction
+services:
+  postgres:
+    image: postgres:16.15-bookworm
+    restart: unless-stopped
+    env_file: .env.deploy
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [internal]
+  api:
+    build: { context: .., dockerfile: deploy/api.Dockerfile }
+    restart: unless-stopped
+    env_file: .env.deploy
+    environment:
+      WEB_ORIGIN: https://${SITE:?set SITE}
+    depends_on: { postgres: { condition: service_healthy } }
+    networks: [internal]
+  web:
+    build: { context: .., dockerfile: deploy/web.Dockerfile }
+    restart: unless-stopped
+    environment: { SITE: "${SITE:?set SITE}" }
+    ports: ["80:80", "443:443"]
+    volumes: [caddy-data:/data, caddy-config:/config]
+    depends_on: [api]
+    networks: [internal]
+networks: { internal: {} }
+volumes: { pgdata: {}, caddy-data: {}, caddy-config: {} }

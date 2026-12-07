@@ -11,3 +11,4 @@ coverage/
 *-keypair.json
 id.json
 secrets/
+deploy/.env.deploy
