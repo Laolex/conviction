@@ -40,7 +40,16 @@ function SessionProvider({ children }: { children: ReactNode }) {
       const r = await api("POST", "/v1/auth/verify", { address, nonce, signature: btoa(bin) });
       setCsrf(r.csrf_token);
       await refresh();
-    } catch (e: any) { setError(e?.message ?? String(e)); }
+    } catch (e: any) {
+      // Wallet-side failures never reach the server (no signature was produced). Show what the wallet said.
+      const name = e?.name ?? "Error";
+      const detail = e?.error?.message ?? e?.message ?? String(e);
+      console.error("sign-in failed", name, detail, e);
+      const walletSide = /Wallet|Plugin|User rejected|rejected|closed/i.test(`${name} ${detail}`);
+      setError(walletSide
+        ? `Your wallet did not return a signature (${name}${detail && detail !== name ? `: ${detail}` : ""}). This often happens when the wallet was locked or first asked you to approve this site. Press "Sign in" again.`
+        : `Sign-in failed: ${detail}`);
+    }
     finally { setBusy(false); }
   }, [publicKey, signMessage, refresh]);
   const signOut = useCallback(async () => { await api("POST", "/v1/auth/logout").catch(() => {}); setMe(null); setCsrf(null); }, []);
