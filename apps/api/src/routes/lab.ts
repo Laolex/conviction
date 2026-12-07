@@ -1,0 +1,280 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import {
+  GENESIS_HASH, NETWORK, PROGRAM_ID, SNAPSHOT_HASH_VERSION, SWAP_DIRECTIONS,
+  canonicalJson, engineVersion, identityEqual, identityFields, simulate, snapshotHash, snapshotPreimage, simInputHash, simOutputHash,
+  SimulationInputError, type SimulationInput,
+} from "@conviction/pmamm";
+import type { Db, Tx } from "../db";
+import { clientRequestId, hex, membership, parse, requireSession, requireWrite, roomWrite, uuid } from "../common";
+import { ApiError, bad, conflict, notFound } from "../errors";
+import { decodedJson, eligible, freshRead } from "../markets";
+import { getAccount, secondary, primary, healthy } from "../rpc";
+import { verifyChain } from "../events";
+
+const assumptionSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("hypothetical_price"), price: z.string().regex(/^0\.\d{1,9}$/), note: z.string().max(200).optional() }).strict(),
+  z.object({ type: z.literal("liquidity_scale"), factor: z.string().regex(/^\d{1,3}(\.\d{1,9})?$/) }).strict(),
+  z.object({ type: z.literal("trade"), direction: z.enum(SWAP_DIRECTIONS as unknown as [string, ...string[]]), amount_in_raw: z.string().regex(/^[1-9]\d{0,14}$/) }).strict(),
+]);
+const configSchema = z.object({ as_of_unix: z.number().int().optional(), slippage_bps: z.number().int().min(10).max(500).default(100) }).strict();
+
+async function loadSnapshot(c: Db | Tx, id: string) {
+  const r = (await c.query("SELECT * FROM market_snapshots WHERE id=$1", [id])).rows[0];
+  if (!r) throw notFound();
+  return r;
+}
+
+function runSim(snap: any, assumptions: any[], cfg: { as_of_unix?: number; slippage_bps: number }) {
+  const asOf = cfg.as_of_unix ?? Math.floor(new Date(snap.retrieved_at).getTime() / 1000);
+  const input: SimulationInput = {
+    v: 1, snapshot_hash: Buffer.from(snap.hash).toString("hex"), engine_version: engineVersion(),
+    assumptions, config: { as_of_unix: asOf, slippage_bps: cfg.slippage_bps },
+  };
+  const t0 = Date.now();
+  try {
+    const r = simulate(new Uint8Array(snap.raw_account), input);
+    return { input, result: r, ms: Date.now() - t0 };
+  } catch (e) {
+    if (e instanceof SimulationInputError) throw new ApiError(e.code === "unsupported" ? 422 : 400, e.code, e.message);
+    throw e;
+  }
+}
+
+async function storeRevision(c: Tx, scenarioId: string, revNo: number, userId: string, assumptions: any[], cfg: any, sim: ReturnType<typeof runSim>) {
+  const rev = (await c.query(
+    "INSERT INTO scenario_revisions(scenario_id, rev_no, assumptions, config, engine_version, input, input_hash, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
+    [scenarioId, revNo, JSON.stringify(assumptions), JSON.stringify(sim.input.config), sim.input.engine_version, JSON.stringify(sim.input), Buffer.from(sim.result.input_hash, "hex"), userId],
+  )).rows[0];
+  const s = (await c.query("INSERT INTO simulations(revision_id, engine_version, output, output_hash, duration_ms) VALUES ($1,$2,$3,$4,$5) RETURNING id",
+    [rev.id, sim.input.engine_version, JSON.stringify(sim.result.output), Buffer.from(sim.result.output_hash, "hex"), sim.ms])).rows[0];
+  void cfg;
+  return { revision_id: rev.id, simulation_id: s.id };
+}
+
+export function labRoutes(app: FastifyInstance, db: Db) {
+  // ------------------------------------------------------------------ snapshots (ARCH 8.2, TERM 5)
+  app.post<{ Params: { id: string } }>("/v1/rooms/:id/snapshots", async (req, reply) => {
+    const b = parse(z.object({ client_request_id: clientRequestId, label: z.string().trim().max(80).optional() }).strict(), req.body);
+    const roomId = req.params.id;
+    const s = requireWrite(req); // Origin + CSRF before any network I/O
+    const m = await membership(db, roomId, s.userId);
+    if (m.roomStatus !== "open") throw conflict("room_closed", "This room is closed.");
+    // Fresh reads happen outside the DB transaction (no locks held during network I/O). Never from the cache.
+    const p = primary();
+    const a = await freshRead(m.marketPda);
+    const e = eligible(a.owner, a.data);
+    if (!e.ok) throw conflict("market_not_eligible", e.reason);
+    const sec = secondary();
+    let secondaryObs: any = { label: null, operator: null, answered: false };
+    let corroboration: "two_provider" | "single_source" = "single_source";
+    if (sec) {
+      try {
+        const b2 = await getAccount(sec, m.marketPda, "confirmed");
+        const same = !!b2.data && b2.owner === a.owner && identityEqual(identityFields(a.data!), identityFields(b2.data));
+        secondaryObs = { label: sec.label, operator: sec.operator, answered: true, slot: b2.slot, identity_fields_match: same };
+        if (!same) {
+          await db.query("INSERT INTO security_events(kind, user_id, detail) VALUES ('identity_disagreement',$1,$2)", [s.userId, JSON.stringify({ market: m.marketPda, primary: p.label, secondary: sec.label })]);
+          throw conflict("identity_disagreement", "The two RPC providers returned different identity fields for this market. Nothing was recorded.");
+        }
+        corroboration = "two_provider";
+      } catch (err) {
+        if (err instanceof ApiError) throw err;
+        secondaryObs = { label: sec.label, operator: sec.operator, answered: false, error: (err as Error).message.slice(0, 120) };
+      }
+    }
+    const raw = a.data!;
+    const hash = snapshotHash({ genesisHash: GENESIS_HASH, marketPda: m.marketPda, slot: a.slot, accountData: raw });
+    const retrievedAt = new Date();
+    return roomWrite(db, req, reply, roomId, b.client_request_id, b, async (c, actor) => {
+      const row = (await c.query(
+        `INSERT INTO market_snapshots(room_id, market_pda, program_id, network, genesis_hash, slot, retrieved_at, rpc_label, commitment, corroboration, secondary_observation, raw_account, decoded, hash_version, hash, label, captured_by, captured_wallet)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'confirmed',$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id, created_at`,
+        [roomId, m.marketPda, PROGRAM_ID, NETWORK, GENESIS_HASH, a.slot, retrievedAt, `${p.label} (${p.operator})`, corroboration, JSON.stringify(secondaryObs), raw,
+         JSON.stringify(decodedJson(e.m)), SNAPSHOT_HASH_VERSION, Buffer.from(hash, "hex"), b.label ?? null, actor.userId, actor.wallet],
+      )).rows[0];
+      return {
+        event: { type: "snapshot_captured", subjectKind: "snapshot", subjectId: row.id, payload: { slot: a.slot, hash, corroboration, label: b.label ?? null } },
+        response: {
+          id: row.id, market_pda: m.marketPda, program_id: PROGRAM_ID, network: NETWORK, genesis_hash: GENESIS_HASH, slot: String(a.slot),
+          retrieved_at: retrievedAt.toISOString(), rpc_label: `${p.label} (${p.operator})`, commitment: "confirmed", corroboration, secondary_observation: secondaryObs,
+          assurance: { integrity: "hash_recorded", identity: corroboration === "two_provider" ? "corroborated_at_capture" : "single_source_at_capture", authenticity: "not_established_for_volatile_fields" },
+          hash, hash_version: SNAPSHOT_HASH_VERSION, label: b.label ?? null, decoded: decodedJson(e.m), provenance: { class: "observed", slot: String(a.slot) },
+        },
+      };
+    });
+  });
+
+  app.get<{ Params: { sid: string } }>("/v1/snapshots/:sid/raw", async (req) => {
+    const s = requireSession(req);
+    const sn = await loadSnapshot(db, req.params.sid);
+    await membership(db, sn.room_id, s.userId);
+    const parts = { genesisHash: sn.genesis_hash, marketPda: sn.market_pda, slot: Number(sn.slot), accountData: new Uint8Array(sn.raw_account) };
+    return { raw_account_b64: Buffer.from(sn.raw_account).toString("base64"), preimage: JSON.parse(snapshotPreimage(parts)), hash: hex(sn.hash), hash_rule: 'SHA-256("conviction.snapshot.v1\\n" || canonical_json(preimage))' };
+  });
+
+  // ------------------------------------------------------------------ scenarios (ARCH 8.3, 8.4)
+  app.post<{ Params: { id: string } }>("/v1/rooms/:id/scenarios", async (req, reply) => {
+    const b = parse(z.object({
+      client_request_id: clientRequestId, name: z.string().trim().min(1).max(120),
+      parent: z.object({ kind: z.enum(["snapshot", "scenario_revision"]), id: uuid }).strict(),
+      assumptions: z.array(assumptionSchema).max(5), config: configSchema.default({ slippage_bps: 100 }),
+    }).strict(), req.body);
+    const roomId = req.params.id;
+    return roomWrite(db, req, reply, roomId, b.client_request_id, b, async (c, actor) => {
+      let rootSnapshotId: string, parentSnap: string | null = null, parentRev: string | null = null;
+      if (b.parent.kind === "snapshot") {
+        const sn = await loadSnapshot(c, b.parent.id);
+        if (sn.room_id !== roomId) throw notFound();
+        rootSnapshotId = sn.id; parentSnap = sn.id;
+      } else {
+        const r = (await c.query("SELECT r.id, s.root_snapshot_id, s.room_id FROM scenario_revisions r JOIN scenarios s ON s.id=r.scenario_id WHERE r.id=$1", [b.parent.id])).rows[0];
+        if (!r || r.room_id !== roomId) throw notFound();
+        rootSnapshotId = r.root_snapshot_id; parentRev = r.id;
+      }
+      const snap = await loadSnapshot(c, rootSnapshotId);
+      const sim = runSim(snap, b.assumptions, b.config);
+      const sc = (await c.query("INSERT INTO scenarios(room_id, name, author_user_id, author_wallet, parent_snapshot_id, parent_revision_id, root_snapshot_id) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id",
+        [roomId, b.name, actor.userId, actor.wallet, parentSnap, parentRev, rootSnapshotId])).rows[0];
+      const ids = await storeRevision(c, sc.id, 1, actor.userId, b.assumptions, b.config, sim);
+      return {
+        event: { type: parentRev ? "scenario_forked" : "scenario_created", subjectKind: "scenario", subjectId: sc.id, payload: { name: b.name, root_snapshot_id: rootSnapshotId, parent_revision_id: parentRev, output_hash: sim.result.output_hash } },
+        response: {
+          scenario: { id: sc.id, name: b.name, parent: b.parent, root_snapshot_id: rootSnapshotId },
+          revision: { id: ids.revision_id, rev_no: 1, assumptions: b.assumptions, config: sim.input.config, engine_version: sim.input.engine_version, input_hash: sim.result.input_hash },
+          simulation: { id: ids.simulation_id, output: sim.result.output, output_hash: sim.result.output_hash, provenance: { class: "simulated", inputs_observed_ref: { snapshot_id: rootSnapshotId, hash: sim.input.snapshot_hash } } },
+        },
+      };
+    });
+  });
+
+  app.post<{ Params: { id: string; scid: string } }>("/v1/rooms/:id/scenarios/:scid/revisions", async (req, reply) => {
+    const b = parse(z.object({ client_request_id: clientRequestId, assumptions: z.array(assumptionSchema).max(5), config: configSchema.default({ slippage_bps: 100 }) }).strict(), req.body);
+    const roomId = req.params.id;
+    return roomWrite(db, req, reply, roomId, b.client_request_id, b, async (c, actor) => {
+      const sc = (await c.query("SELECT * FROM scenarios WHERE id=$1", [req.params.scid])).rows[0];
+      if (!sc || sc.room_id !== roomId) throw notFound();
+      if (sc.author_user_id !== actor.userId) throw new ApiError(403, "not_author", "Only the author can revise this scenario. Fork it to explore your own assumptions.");
+      const next = (await c.query("SELECT coalesce(max(rev_no),0)+1 AS n FROM scenario_revisions WHERE scenario_id=$1", [sc.id])).rows[0].n;
+      const sim = runSim(await loadSnapshot(c, sc.root_snapshot_id), b.assumptions, b.config);
+      const ids = await storeRevision(c, sc.id, next, actor.userId, b.assumptions, b.config, sim);
+      return {
+        event: { type: "scenario_revised", subjectKind: "scenario", subjectId: sc.id, payload: { rev_no: next, output_hash: sim.result.output_hash } },
+        response: { revision: { id: ids.revision_id, rev_no: next, input_hash: sim.result.input_hash }, simulation: { id: ids.simulation_id, output: sim.result.output, output_hash: sim.result.output_hash } },
+      };
+    });
+  });
+
+  app.get<{ Params: { id: string }; Querystring: { ids?: string } }>("/v1/rooms/:id/scenarios/compare", async (req) => {
+    const s = requireSession(req);
+    await membership(db, req.params.id, s.userId);
+    const ids = (req.query.ids ?? "").split(",").filter(Boolean);
+    if (ids.length < 2 || ids.length > 3 || !ids.every((i) => uuid.safeParse(i).success)) throw bad("ids must be 2 or 3 revision ids");
+    const rows = (await db.query(
+      `SELECT r.id AS revision_id, r.rev_no, r.assumptions, encode(r.input_hash,'hex') AS input_hash, s.name AS scenario_name, s.author_wallet, s.root_snapshot_id, s.room_id,
+              m.output, encode(m.output_hash,'hex') AS output_hash
+         FROM scenario_revisions r JOIN scenarios s ON s.id=r.scenario_id JOIN simulations m ON m.revision_id=r.id WHERE r.id = ANY($1::uuid[])`, [ids])).rows;
+    if (rows.length !== ids.length || rows.some((r) => r.room_id !== req.params.id)) throw notFound();
+    const ordered = ids.map((i) => rows.find((r) => r.revision_id === i)!);
+    const same = new Set(ordered.map((r) => r.root_snapshot_id)).size === 1;
+    if (!same) throw new ApiError(422, "unsupported", "Compare requires scenarios from a common snapshot.");
+    const base = ordered[0]!;
+    const flat = (o: any, p = ""): Record<string, string> => Object.entries(o ?? {}).reduce((acc, [k, v]) => {
+      const key = p ? `${p}.${k}` : k;
+      if (v && typeof v === "object" && !Array.isArray(v)) Object.assign(acc, flat(v, key));
+      else if (Array.isArray(v)) v.forEach((x, i) => (x && typeof x === "object" ? Object.assign(acc, flat(x, `${key}[${i}]`)) : (acc[`${key}[${i}]`] = String(x))));
+      else acc[key] = String(v);
+      return acc;
+    }, {} as Record<string, string>);
+    const deltas = ordered.slice(1).map((r) => {
+      const a = flat({ trades: base.output.trades, hypothetical_state: base.output.hypothetical_state }), b2 = flat({ trades: r.output.trades, hypothetical_state: r.output.hypothetical_state });
+      const keys = [...new Set([...Object.keys(a), ...Object.keys(b2)])];
+      return { against: base.revision_id, revision_id: r.revision_id, output_diff: keys.filter((k) => a[k] !== b2[k]).map((k) => ({ path: k, from: a[k] ?? null, to: b2[k] ?? null })) };
+    });
+    const snap = (await db.query("SELECT id, encode(hash,'hex') AS hash, slot::text FROM market_snapshots WHERE id=$1", [base.root_snapshot_id])).rows[0];
+    return { snapshot: snap, all_same_snapshot: true, items: ordered, deltas };
+  });
+
+  // ------------------------------------------------------------------ verification (TERM 3 to 5; API 8.3, 8.4)
+  app.get<{ Params: { sid: string } }>("/v1/verification/snapshots/:sid", async (req) => {
+    const s = requireSession(req);
+    const sn = await loadSnapshot(db, req.params.sid);
+    await membership(db, sn.room_id, s.userId);
+    const raw = new Uint8Array(sn.raw_account);
+    const recomputed = snapshotHash({ genesisHash: sn.genesis_hash, marketPda: sn.market_pda, slot: Number(sn.slot), accountData: raw });
+    const integrity = recomputed === hex(sn.hash) ? "consistent" : "inconsistent";
+    await db.query("INSERT INTO verifications(subject_kind, subject_id, verifier_version, fact_basis, corroboration, result, checks) VALUES ('snapshot_integrity',$1,'api-1',$2,NULL,$3,$4)",
+      [sn.id, "conviction_recorded", integrity, JSON.stringify([{ name: "hash_recompute", result: integrity === "consistent" ? "pass" : "fail", observed: recomputed, expected: hex(sn.hash) }])]);
+    // Identity consistency: current reads from the configured providers, immutable fields only.
+    const stored = identityFields(raw);
+    const reads: any[] = [];
+    for (const p of healthy.filter((x, i, arr) => arr.findIndex((y) => y.operator === x.operator) === i).slice(0, 2)) {
+      try { const r = await getAccount(p, sn.market_pda, "confirmed"); reads.push({ label: p.label, operator: p.operator, answered: true, slot: r.slot, owner: r.owner, id: r.data ? identityFields(r.data) : null }); }
+      catch (e) { reads.push({ label: p.label, operator: p.operator, answered: false, error: (e as Error).message.slice(0, 120) }); }
+    }
+    const answered = reads.filter((r) => r.answered && r.id);
+    let corroboration: string, result: string;
+    if (answered.length === 0) { corroboration = "none"; result = "unavailable"; }
+    else if (answered.length === 2 && !identityEqual(answered[0].id, answered[1].id)) { corroboration = "disagree"; result = "identity_unverifiable"; }
+    else { corroboration = answered.length === 2 ? "two_provider" : "single_source"; result = identityEqual(answered[0].id, stored) && answered[0].owner === PROGRAM_ID ? "identity_match" : "identity_mismatch"; }
+    const providers = reads.map(({ id, ...rest }) => rest);
+    await db.query("INSERT INTO verifications(subject_kind, subject_id, verifier_version, fact_basis, corroboration, result, checks, providers) VALUES ('market_identity',$1,'api-1','chain',$2,$3,$4,$5)",
+      [sn.market_pda, corroboration, result, JSON.stringify(Object.keys(stored).map((k) => ({ name: k, expected: (stored as any)[k], observed: answered[0]?.id?.[k] ?? null }))), JSON.stringify(providers)]);
+    return {
+      integrity: { subject_kind: "snapshot_integrity", result: integrity, fact_basis: "conviction_recorded", recomputed_hash: recomputed, stored_hash: hex(sn.hash),
+        meaning: "The stored bytes and slot still hash to the stored hash. This shows Conviction's record is unchanged, not what the chain held." },
+      identity: { subject_kind: "market_identity", result, corroboration, providers, checked_fields: Object.keys(stored),
+        meaning: result === "identity_unverifiable" ? "The providers disagree with each other, so nothing was compared with the stored record." : "Immutable identity fields compared with a current chain read. Says nothing about reserves or about resolution." },
+      authenticity: { status: "not_established_for_volatile_fields", not_checkable: ["reserve_yes", "reserve_no", "l_zero", "last_accrual_ts", "total_lp_shares", "resolved", "winning_side"],
+        text: "OBSERVED @slot. Volatile fields came from one provider read at capture and cannot be re-verified from public RPC." },
+      capture: { corroboration: sn.corroboration, primary: sn.rpc_label, primary_slot: String(sn.slot), secondary: sn.secondary_observation },
+    };
+  });
+
+  app.get<{ Params: { scid: string } }>("/v1/verification/scenarios/:scid/lineage", async (req) => {
+    const s = requireSession(req);
+    const sc = (await db.query("SELECT * FROM scenarios WHERE id=$1", [req.params.scid])).rows[0];
+    if (!sc) throw notFound();
+    await membership(db, sc.room_id, s.userId);
+    const chain: any[] = [];
+    let cur: any = sc;
+    const checks: any[] = [];
+    for (let depth = 0; depth < 50 && cur; depth++) {
+      const revs = (await db.query("SELECT r.*, m.output, m.output_hash, m.engine_version AS sim_engine FROM scenario_revisions r JOIN simulations m ON m.revision_id=r.id WHERE r.scenario_id=$1 ORDER BY rev_no", [cur.id])).rows;
+      const snap = await loadSnapshot(db, cur.root_snapshot_id);
+      for (const r of revs) {
+        const inOk = simInputHash(r.input) === hex(r.input_hash);
+        const outRecorded = simOutputHash(r.output) === hex(r.output_hash);
+        let rerun: string = "engine_unavailable";
+        if (r.engine_version === engineVersion()) {
+          try { rerun = simulate(new Uint8Array(snap.raw_account), r.input).output_hash === hex(r.output_hash) ? "pass" : "fail"; } catch { rerun = "fail"; }
+        }
+        checks.push({ scenario_id: cur.id, rev_no: r.rev_no, input_hash: inOk ? "pass" : "fail", output_hash_recorded: outRecorded ? "pass" : "fail", engine_rerun: rerun });
+      }
+      chain.unshift({ kind: "scenario", id: cur.id, name: cur.name, author_wallet: cur.author_wallet, revisions: revs.map((r) => ({ id: r.id, rev_no: r.rev_no, input_hash: hex(r.input_hash), output_hash: hex(r.output_hash) })) });
+      if (cur.parent_revision_id) {
+        cur = (await db.query("SELECT s.* FROM scenarios s JOIN scenario_revisions r ON r.scenario_id=s.id WHERE r.id=$1", [cur.parent_revision_id])).rows[0];
+      } else {
+        chain.unshift({ kind: "snapshot", id: snap.id, slot: String(snap.slot), hash: hex(snap.hash) });
+        cur = null;
+      }
+    }
+    const snapCheck = chain[0]?.kind === "snapshot";
+    const anyFail = checks.some((c) => c.input_hash === "fail" || c.output_hash_recorded === "fail" || c.engine_rerun === "fail");
+    const anyUnavailable = checks.some((c) => c.engine_rerun === "engine_unavailable");
+    const result = !snapCheck || anyFail ? "inconsistent" : anyUnavailable ? "engine_unavailable" : "consistent";
+    await db.query("INSERT INTO verifications(subject_kind, subject_id, verifier_version, fact_basis, corroboration, result, checks) VALUES ('scenario_lineage',$1,'api-1','conviction_recorded',NULL,$2,$3)",
+      [sc.id, result, JSON.stringify(checks)]);
+    return { subject_kind: "scenario_lineage", result, fact_basis: "conviction_recorded", label: "RECORDED", chain, checks,
+      meaning: "Parent links, input hashes and output hashes were recomputed by Conviction. This is a check of Conviction's records, not a chain fact." };
+  });
+
+  app.get<{ Params: { id: string } }>("/v1/verification/rooms/:id/chain", async (req) => {
+    const s = requireSession(req);
+    await membership(db, req.params.id, s.userId);
+    const r = await verifyChain(db, req.params.id);
+    return { subject: "room_event_log", ...r, label: "RECORDED", meaning: "The room's event log hash chain recomputes. It detects edits to Conviction's records; it is not anchored outside Conviction." };
+  });
+
+  void canonicalJson;
+}
