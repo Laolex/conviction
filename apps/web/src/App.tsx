@@ -3,7 +3,13 @@ import { ConnectionProvider, WalletProvider, useWallet } from "@solana/wallet-ad
 import { WalletModalProvider, WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
-import { api, ApiFailure, crid, fmtTime, pct, setCsrf, short, usdc } from "./api";
+import { api, ApiFailure, crid, fmtTime, pct, question, setCsrf, short, usdc } from "./api";
+import { Toaster, toast } from "sonner";
+import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  Camera, CheckCircle2, Circle, Compass, Copy, FlaskConical, GitBranch, History, LogOut, MessageSquareWarning,
+  Plus, Scale, ShieldCheck, Users, Wallet, ArrowRight, FileText, Link2,
+} from "lucide-react";
 
 // ------------------------------------------------------------------ routing (tiny, pathname based)
 const RouteCtx = createContext<{ path: string; go: (p: string) => void }>({ path: "/", go: () => {} });
@@ -105,9 +111,15 @@ function useAction() {
   const guard = useNoticeGuard();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const run = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+  const run = useCallback(async <T,>(fn: () => Promise<T>, success?: string): Promise<T | undefined> => {
     setBusy(true); setError(null);
-    try { return await guard(fn); } catch (e) { setError(e); return undefined; } finally { setBusy(false); }
+    try { const r = await guard(fn); if (success) toast.success(success); return r; }
+    catch (e) {
+      setError(e);
+      const msg = e instanceof ApiFailure ? e.body?.title ?? e.message : String((e as any)?.message ?? e);
+      if (msg !== "Notice not acknowledged.") toast.error(msg);
+      return undefined;
+    } finally { setBusy(false); }
   }, [guard]);
   return { busy, error, run, setError };
 }
@@ -121,13 +133,14 @@ function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="app">
       <aside className="rail">
-        <div className="brand">Conviction</div>
+        <div className="brand"><Scale size={20} /> Conviction</div>
+        <div className="tagline">Make disagreement productive, reproducible and verifiable.</div>
         <nav>
-          <Link to="/">Discover</Link>
-          <Link to="/rooms">Rooms</Link>
-          <Link to="/lab">Scenario Lab</Link>
-          <Link to="/portfolio">Portfolio</Link>
-          <Link to="/verify">Verification</Link>
+          <Link to="/"><Compass size={16} /> Discover</Link>
+          <Link to="/rooms"><Users size={16} /> Rooms</Link>
+          <Link to="/lab"><FlaskConical size={16} /> Scenario Lab</Link>
+          <Link to="/portfolio"><Wallet size={16} /> Portfolio</Link>
+          <Link to="/verify"><ShieldCheck size={16} /> Verification</Link>
         </nav>
         <div className="rail-foot">
           <div><Badge kind="devnet">DEVNET</Badge> genesis EtWT…ZBG</div>
@@ -141,7 +154,7 @@ function Shell({ children }: { children: ReactNode }) {
           <div className="row">
             <WalletMultiButton />
             {me ? (
-              <><span className="pill">Signed in as {me.user.display_name ?? short(me.wallet)}</span><button onClick={signOut}>Sign out</button></>
+              <><span className="pill"><CheckCircle2 size={13} /> Signed in as {me.user.display_name ?? short(me.wallet)}</span><button className="icon-btn" onClick={signOut} title="Sign out"><LogOut size={15} /> Sign out</button></>
             ) : (
               <button className="primary" disabled={!connected || busy} onClick={signIn}>{busy ? "Check your wallet…" : "Sign in (message only)"}</button>
             )}
@@ -151,6 +164,7 @@ function Shell({ children }: { children: ReactNode }) {
         {error && <div className="err">{error}</div>}
         <div className="content">{children}</div>
       </main>
+      <Toaster theme="dark" position="bottom-right" richColors closeButton />
     </div>
   );
 }
@@ -170,13 +184,24 @@ function Discover() {
   const act = useAction();
   useEffect(() => { api("GET", `/v1/markets?trust=${trust}`).then(setData).catch((e) => act.setError(e)); }, [trust]);
   const create = async () => {
-    const r = await act.run(() => api("POST", "/v1/rooms", { client_request_id: crid(), market_pda: sel.pda, title: title || sel.question.slice(0, 120) }));
+    const r = await act.run(() => api("POST", "/v1/rooms", { client_request_id: crid(), market_pda: sel.pda, title: title || sel.question.slice(0, 120) }), "Room created");
     if (r) go(`/rooms/${r.id}`);
   };
   return (
     <div className="split">
       <section>
-        <div className="row between"><h2>Discover markets</h2>
+        <div className="hero card">
+          <h1>Research a prediction market together. Disagree in the open. Decide on your own.</h1>
+          <p className="muted">Conviction turns opinions about a Solana prediction market into structured, testable research that both sides can inspect.</p>
+          <ol className="steps">
+            <li><Users size={16} /><b>Open a room</b><span>Pick a live pm-AMM market and invite one other person.</span></li>
+            <li><FileText size={16} /><b>Argue both sides</b><span>Post YES and NO theses with assumptions, evidence and challenges.</span></li>
+            <li><Camera size={16} /><b>Freeze the facts</b><span>Capture a shared on-chain snapshot, hashed and cross-checked.</span></li>
+            <li><GitBranch size={16} /><b>Test the what-ifs</b><span>Fork scenarios with the real AMM math and compare them.</span></li>
+            <li><ShieldCheck size={16} /><b>Check everything</b><span>Recompute hashes, lineage and the room's history.</span></li>
+          </ol>
+        </div>
+        <div className="row between"><h2>Live markets</h2>
           <label className="muted"><input type="checkbox" checked={trust === "all"} onChange={(e) => setTrust(e.target.checked ? "all" : "curated")} /> Show markets from other creators</label></div>
         <p className="muted">Live markets on the pm-AMM program (Solana Devnet). Values come from Conviction's server cache of chain reads; each card shows its slot and age.</p>
         <Err e={act.error} />
@@ -184,11 +209,11 @@ function Discover() {
         <div className="grid">
           {data?.items.map((m: any) => (
             <div key={m.pda} className={`card market ${sel?.pda === m.pda ? "selected" : ""}`} onClick={() => setSel(m)}>
-              <div className="q">{m.question}{m.question_truncated && <span className="muted"> (name truncated on-chain)</span>}</div>
+              <div className="q" title={question(m.question, m.question_truncated).cut ? "The on-chain name is limited to 64 bytes and appears cut off." : undefined}>{question(m.question, m.question_truncated).text}</div>
               <div className="bar"><div style={{ width: `${Number(m.state.probability_yes) * 100}%` }} /></div>
-              <div className="row between"><span>YES {pct(m.state.probability_yes)}</span><Badge kind="observed">CACHE · {m.state.provenance.age_seconds}s old</Badge></div>
+              <div className="row between"><span className="big-prob">{pct(m.state.probability_yes)} <span className="muted small">YES</span></span><Badge kind="observed">CACHE · {m.state.provenance.age_seconds}s old</Badge></div>
               <div className="muted small">Ends {fmtTime(m.status.end_ts)} · depth L {Number(m.state.liquidity.l_eff).toLocaleString()} · rooms {m.rooms.count}</div>
-              <div className="small"><Badge kind={m.trust.authority_status === "curated" ? "curated" : "unlisted"}>{m.trust.authority_status.toUpperCase()}</Badge> {m.trust.authority_label ?? short(m.trust.authority)} · resolved by creator</div>
+              <div className="small muted"><Badge kind={m.trust.authority_status === "curated" ? "curated" : "unlisted"}>{m.trust.authority_status.toUpperCase()}</Badge> creator {short(m.trust.authority)}{m.trust.authority_label?.includes("not Conviction") ? " (third party)" : ""} · resolves the outcome</div>
             </div>
           ))}
         </div>
@@ -196,7 +221,8 @@ function Discover() {
       <aside className="panel">
         {!sel ? <div className="muted">Select a market to see its source and open a room.</div> : (
           <>
-            <h3>{sel.question}</h3>
+            <h3>{question(sel.question, sel.question_truncated).text}</h3>
+            {question(sel.question, sel.question_truncated).cut && <div className="muted small">The on-chain name is limited to 64 bytes and appears cut off.</div>}
             <dl>
               <dt>Source</dt><dd>Solana Devnet · pm-AMM · slot {sel.state.provenance.slot} · retrieved {fmtTime(sel.state.provenance.retrieved_at)}</dd>
               <dt>Market</dt><dd className="mono">{sel.pda}</dd>
@@ -207,7 +233,7 @@ function Discover() {
             {me ? (sel.trust.authority_status === "curated" ? (
               <div className="stack">
                 <input placeholder="Room title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} />
-                <button className="primary" disabled={act.busy} onClick={create}>Create a Conviction Room</button>
+                <button className="primary" disabled={act.busy} onClick={create}><Plus size={15} /> Create a Conviction Room</button>
               </div>
             ) : <div className="muted">Rooms can only be opened on markets from curated creators.</div>) : <NeedSignIn />}
           </>
@@ -294,7 +320,7 @@ function Room({ roomId, tab }: { roomId: string; tab: string }) {
           <div>
             <div className="muted small">ROOM · {s.room.status}</div>
             <h2 style={{ margin: "2px 0" }}>{s.room.title}</h2>
-            <div>{s.room.market.question} <span className="muted small">· ends {fmtTime(s.room.market.end_ts)}</span></div>
+            <div>{question(s.room.market.question, s.room.market.question_truncated).text} <span className="muted small">· ends {fmtTime(s.room.market.end_ts)}</span></div>
           </div>
           <div className="stack right">
             <div><Badge kind="devnet">DEVNET</Badge> <Badge kind={s.room.market.trust.authority_status}>{s.room.market.trust.authority_label ?? "creator"}</Badge></div>
@@ -305,6 +331,7 @@ function Room({ roomId, tab }: { roomId: string; tab: string }) {
         <div className="row members">{s.members.map((m: any) => <span key={m.user_id} className="pill">{m.display_name ?? short(m.wallet)} · {m.role}{m.wallet === me.wallet ? " (you)" : ""}</span>)}<InviteButton roomId={roomId} isOwner={s.members.find((m: any) => m.user_id === me.user.id)?.role === "owner"} /></div>
         <div className="tabs">{tabs.map(([k, label]) => <Link key={k} to={`/rooms/${roomId}${k === "dissent" ? "" : `/${k}`}`} className={`tab ${tab === k ? "on" : ""}`}>{label}</Link>)}</div>
       </div>
+      <Journey s={s} roomId={roomId} />
       {tab === "dissent" && <Dissent s={s} roomId={roomId} />}
       {tab === "evidence" && <EvidencePanel s={s} roomId={roomId} />}
       {tab === "scenarios" && <Lab s={s} roomId={roomId} />}
@@ -315,14 +342,36 @@ function Room({ roomId, tab }: { roomId: string; tab: string }) {
   );
 }
 
+function Journey({ s, roomId }: { s: any; roomId: string }) {
+  const live = (x: any) => !x.retracted_at;
+  const steps: [string, boolean, string][] = [
+    ["Two participants", s.members.filter((m: any) => m.status === "active").length >= 2, "Invite a second person with the Invite button."],
+    ["Shared snapshot", s.snapshots.length > 0, "Capture a snapshot so both of you reason from the same observed state."],
+    ["YES thesis", s.theses.some((t: any) => t.side === "YES" && live(t)), "Someone argues YES on the Dissent tab."],
+    ["NO thesis", s.theses.some((t: any) => t.side === "NO" && live(t)), "Someone argues NO on the Dissent tab."],
+    ["Evidence", s.evidence.some(live), "Add sourced, observed or claim evidence."],
+    ["A challenge", s.challenges.length > 0, "Challenge an assumption or dispute evidence."],
+    ["Competing scenarios", s.scenarios.length >= 2, "Run at least two scenarios from the snapshot in the Scenario Lab."],
+  ];
+  const done = steps.filter((x) => x[1]).length;
+  const next = steps.find((x) => !x[1]);
+  return (
+    <div className="journey">
+      <div className="journey-steps">{steps.map(([label, ok]) => <span key={label} className={`jstep ${ok ? "ok" : ""}`}>{ok ? <CheckCircle2 size={14} /> : <Circle size={14} />} {label}</span>)}</div>
+      <div className="small muted">{done}/{steps.length} · {next ? <>Next: {next[2]}</> : <>Research complete. <Link to={`/rooms/${roomId}/verify`}>Verify it <ArrowRight size={12} /></Link></>}</div>
+    </div>
+  );
+}
+
 function InviteButton({ roomId, isOwner }: { roomId: string; isOwner: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
   const act = useAction();
   if (!isOwner) return null;
   return (
     <span className="row">
-      <button disabled={act.busy} onClick={async () => { const r = await act.run(() => api("POST", `/v1/rooms/${roomId}/invites`, { client_request_id: crid(), max_uses: 1, expires_in_hours: 48 })); if (r?.url) setUrl(r.url); }}>Invite</button>
-      {url && <span className="small">Single-use link (shown once): <input readOnly value={url} onFocus={(e) => e.target.select()} style={{ width: 340 }} /></span>}
+      <button disabled={act.busy} onClick={async () => { const r = await act.run(() => api("POST", `/v1/rooms/${roomId}/invites`, { client_request_id: crid(), max_uses: 1, expires_in_hours: 48 })); if (r?.url) setUrl(r.url); }}><Link2 size={14} /> Invite</button>
+      {url && <span className="small row">Single-use link, shown once: <input readOnly value={url} onFocus={(e) => e.target.select()} style={{ width: 300 }} />
+        <button className="icon-btn" onClick={() => navigator.clipboard.writeText(url).then(() => toast.success("Invite link copied"), () => toast.error("Copy failed; select the link and copy it"))}><Copy size={14} /> Copy</button></span>}
       <Err e={act.error} />
     </span>
   );
@@ -391,8 +440,8 @@ function MarketBox({ s, roomId }: { s: any; roomId: string }) {
       </div> : <div className="muted">No cached state.</div>}
       <div className="row" style={{ marginTop: 8 }}>
         <input placeholder="Snapshot label (optional)" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} />
-        <button className="primary" disabled={act.busy || s.room.status !== "open"} onClick={() => act.run(() => api("POST", `/v1/rooms/${roomId}/snapshots`, { client_request_id: crid(), ...(label ? { label } : {}) })).then(() => setLabel(""))}>
-          {act.busy ? "Reading chain…" : "Capture snapshot"}</button>
+        <button className="primary" disabled={act.busy || s.room.status !== "open"} onClick={() => act.run(() => api("POST", `/v1/rooms/${roomId}/snapshots`, { client_request_id: crid(), ...(label ? { label } : {}) }), "Snapshot captured from the chain").then(() => setLabel(""))}>
+          <Camera size={15} /> {act.busy ? "Reading chain…" : "Capture snapshot"}</button>
       </div>
       <div className="muted small">Reads the market fresh from Solana. Never copied from the cache.</div>
       <Err e={act.error} />
@@ -449,12 +498,12 @@ function ThesisComposer({ side, roomId, snapshots, revise, done }: { side: "YES"
   const [snap, setSnap] = useState<string>(snapshots[snapshots.length - 1]?.id ?? "");
   const [withdraw, setWithdraw] = useState<string[]>([]);
   const act = useAction();
-  if (!open) return <button className="ghost" onClick={() => setOpen(true)}>+ New {side} thesis</button>;
+  if (!open) return <button className="ghost" onClick={() => setOpen(true)}><Plus size={14} /> New {side} thesis</button>;
   const add = assumptions.split("\n").map((x) => x.trim()).filter(Boolean).map((text) => ({ text }));
   const submit = async () => {
     const res = await act.run(() => revise
       ? api("POST", `/v1/rooms/${roomId}/theses/${revise.id}/revisions`, { client_request_id: crid(), title, body, confidence_bps: Math.round(conf * 100), ...(snap ? { snapshot_id: snap } : {}), add_assumptions: add, withdraw_assumption_ids: withdraw })
-      : api("POST", `/v1/rooms/${roomId}/theses`, { client_request_id: crid(), side, title, body, confidence_bps: Math.round(conf * 100), ...(snap ? { snapshot_id: snap } : {}), assumptions: add }));
+      : api("POST", `/v1/rooms/${roomId}/theses`, { client_request_id: crid(), side, title, body, confidence_bps: Math.round(conf * 100), ...(snap ? { snapshot_id: snap } : {}), assumptions: add }), revise ? "Revision published" : `${side} thesis published`);
     if (res) { setOpen(!!revise && false); setTitle(""); setBody(""); setAssumptions(""); done?.(); }
   };
   return (
@@ -476,11 +525,11 @@ function ChallengeBox({ targetKind, targetId, kind, roomId, label }: { targetKin
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState("");
   const act = useAction();
-  if (!open) return <button className="link" onClick={() => setOpen(true)}>{label}</button>;
+  if (!open) return <button className="link" onClick={() => setOpen(true)}><MessageSquareWarning size={13} /> {label}</button>;
   return (
     <div className="inline-form">
       <textarea rows={2} placeholder="State the objection precisely" value={body} onChange={(e) => setBody(e.target.value)} />
-      <div className="row"><button className="primary" disabled={!body || act.busy} onClick={async () => { const r = await act.run(() => api("POST", `/v1/rooms/${roomId}/challenges`, { client_request_id: crid(), kind, target_kind: targetKind, target_id: targetId, body })); if (r) { setOpen(false); setBody(""); } }}>Post</button><button onClick={() => setOpen(false)}>Cancel</button></div>
+      <div className="row"><button className="primary" disabled={!body || act.busy} onClick={async () => { const r = await act.run(() => api("POST", `/v1/rooms/${roomId}/challenges`, { client_request_id: crid(), kind, target_kind: targetKind, target_id: targetId, body }), "Challenge posted"); if (r) { setOpen(false); setBody(""); } }}>Post</button><button onClick={() => setOpen(false)}>Cancel</button></div>
       <Err e={act.error} />
     </div>
   );
@@ -533,7 +582,7 @@ function EvidencePanel({ s, roomId }: { s: any; roomId: string }) {
     const base = { client_request_id: crid(), kind, title: f.title, summary: f.summary };
     const body = kind === "sourced" ? { ...base, source_url: f.source_url, author_stated_retrieved_at: new Date(f.author_stated_retrieved_at).toISOString(), quoted_content: f.quoted_content }
       : kind === "observed" ? { ...base, snapshot_id: f.snapshot_id, observed_field: f.observed_field } : base;
-    const r = await act.run(() => api("POST", `/v1/rooms/${roomId}/evidence`, body));
+    const r = await act.run(() => api("POST", `/v1/rooms/${roomId}/evidence`, body), "Evidence added");
     if (r) setF({ ...f, title: "", summary: "", quoted_content: "", source_url: "" });
   };
   return (
@@ -605,9 +654,9 @@ function Lab({ s, roomId }: { s: any; roomId: string }) {
     if (usePrice) assumptions.push({ type: "hypothetical_price", price });
     if (useScale) assumptions.push({ type: "liquidity_scale", factor: scale });
     if (useTrade) assumptions.push({ type: "trade", direction: dir, amount_in_raw: String(Math.round(Number(amount) * 1e6)) });
-    if (reviseOf) return act.run(() => api("POST", `/v1/rooms/${roomId}/scenarios/${reviseOf.id}/revisions`, { client_request_id: crid(), assumptions, config: { slippage_bps: 100 } }));
+    if (reviseOf) return act.run(() => api("POST", `/v1/rooms/${roomId}/scenarios/${reviseOf.id}/revisions`, { client_request_id: crid(), assumptions, config: { slippage_bps: 100 } }), "New revision simulated");
     const [kind, id] = parent.split(":");
-    return act.run(() => api("POST", `/v1/rooms/${roomId}/scenarios`, { client_request_id: crid(), name: name || "Scenario", parent: { kind: kind === "snapshot" ? "snapshot" : "scenario_revision", id }, assumptions, config: { slippage_bps: 100 } }));
+    return act.run(() => api("POST", `/v1/rooms/${roomId}/scenarios`, { client_request_id: crid(), name: name || "Scenario", parent: { kind: kind === "snapshot" ? "snapshot" : "scenario_revision", id }, assumptions, config: { slippage_bps: 100 } }), "Scenario simulated and saved");
   };
   const runCompare = async () => { const r = await act.run(() => api("GET", `/v1/rooms/${roomId}/scenarios/compare?ids=${compare.join(",")}`)); if (r) setCmp(r); };
   return (
@@ -623,7 +672,8 @@ function Lab({ s, roomId }: { s: any; roomId: string }) {
               onFork={() => setParent(`revision:${r.id}`)} canRevise={sc.author_user_id === me!.user.id} onRevise={() => submit(sc)} />)}
           </div>
         ))}
-        {compare.length >= 2 && <button className="primary" onClick={runCompare}>Compare {compare.length} selected</button>}
+        {compare.length < 2 && s.scenarios.length >= 2 && <div className="muted small">Tick two or three revisions to compare them.</div>}
+        {compare.length >= 2 && <button className="primary" onClick={runCompare}><Scale size={15} /> Compare {compare.length} selected</button>}
         {cmp && <div className="card"><h4>Comparison (common snapshot {short(cmp.snapshot.id, 6)} @ {cmp.snapshot.slot})</h4>
           <table><thead><tr><th>Field</th>{cmp.items.map((i: any) => <th key={i.revision_id}>{i.scenario_name} r{i.rev_no}</th>)}</tr></thead>
             <tbody>
@@ -633,6 +683,11 @@ function Lab({ s, roomId }: { s: any; roomId: string }) {
               <tr><td>Price after</td>{cmp.items.map((i: any) => <td key={i.revision_id}>{i.output.trades[0] ? pct(i.output.trades[0].price_after) : "—"}</td>)}</tr>
               <tr><td>Output hash</td>{cmp.items.map((i: any) => <td key={i.revision_id} className="mono">{i.output_hash.slice(0, 12)}…</td>)}</tr>
             </tbody></table>
+          <CompareChart data={cmp.items.map((i: any) => ({
+                name: `${i.scenario_name.slice(0, 22)} r${i.rev_no}`,
+                start: Number(((i.output.hypothetical_state ?? i.output.state_at_as_of).price) * 100),
+                after: i.output.trades[0] ? Number(i.output.trades[0].price_after) * 100 : null,
+              }))} />
           <div className="muted small">{cmp.deltas[0].output_diff.length} output fields differ.</div>
         </div>}
       </section>
@@ -652,9 +707,36 @@ function Lab({ s, roomId }: { s: any; roomId: string }) {
           <select value={dir} onChange={(e) => setDir(e.target.value)}>{Object.entries(dirLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
           <input value={amount} onChange={(e) => setAmount(e.target.value)} style={{ width: 70 }} /> units</label>
         <div className="muted small">One trade per scenario in this version: the protocol's reference vectors only validate buys of YES (G3 spike 12).</div>
-        <button className="primary" disabled={act.busy || !parent} onClick={() => submit()}>Run and save scenario</button>
+        <button className="primary" disabled={act.busy || !parent} onClick={() => submit()}><FlaskConical size={15} /> Run and save scenario</button>
         <Err e={act.error} />
       </aside>
+    </div>
+  );
+}
+
+function CompareChart({ data }: { data: { name: string; start: number; after: number | null }[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const ro = new ResizeObserver(() => setW(el.clientWidth));
+    ro.observe(el); setW(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div className="chart" ref={ref}>
+      {w > 0 && (
+        <BarChart width={w} height={240} data={data} margin={{ top: 8, right: 8, left: -12, bottom: 0 }} barGap={4}>
+          <CartesianGrid stroke="#2a313d" vertical={false} />
+          <XAxis dataKey="name" tick={{ fill: "#8b95a7", fontSize: 11 }} interval={0} />
+          <YAxis unit="%" domain={[0, 100]} tick={{ fill: "#8b95a7", fontSize: 11 }} />
+          <Tooltip contentStyle={{ background: "#161a21", border: "1px solid #2a313d" }} formatter={(v: any) => `${Number(v).toFixed(1)}%`} />
+          <Legend wrapperStyle={{ fontSize: 12 }} />
+          <Bar dataKey="start" name="YES price used (observed or hypothetical)" fill="#7c9cff" radius={[3, 3, 0, 0]} maxBarSize={56} />
+          <Bar dataKey="after" name="YES price after simulated trade" fill="#c3a6ff" radius={[3, 3, 0, 0]} maxBarSize={56} />
+        </BarChart>
+      )}
+      <div className="muted tiny">Simulated estimates. Not market prices, not forecasts.</div>
     </div>
   );
 }
@@ -682,7 +764,7 @@ function Timeline({ roomId, live }: { roomId: string; live: any[] }) {
   useEffect(() => { api("GET", `/v1/rooms/${roomId}/events?after_seq=0&limit=500`).then((r) => setItems(r.items)); }, [roomId, live.length]);
   return (
     <section>
-      <h3>Timeline <Badge kind="recorded">RECORDED</Badge></h3>
+      <h3><History size={18} /> Timeline <Badge kind="recorded">RECORDED</Badge></h3>
       <p className="muted small">Every contribution in order. Each entry is hash-chained to the previous one inside Conviction's database; this detects edits but is not anchored outside Conviction.</p>
       <table><thead><tr><th>#</th><th>When</th><th>Who</th><th>What</th><th>Hash</th></tr></thead>
         <tbody>{items.map((e) => <tr key={e.seq}><td>{e.seq}</td><td>{fmtTime(e.created_at)}</td><td className="mono">{short(e.actor_wallet)}</td><td>{e.type.replace(/_/g, " ")} {e.payload?.title ? `· ${e.payload.title}` : ""}{e.payload?.kind ? ` · ${e.payload.kind}` : ""}</td><td className="mono">{e.event_hash.slice(0, 10)}…</td></tr>)}</tbody></table>
@@ -704,7 +786,7 @@ function VerifyRoom({ s, roomId }: { s: any; roomId: string }) {
       </div>
       <Err e={act.error} />
       <div className="card">
-        <div className="row between"><h4>Room history</h4><button onClick={() => run("chain", `/v1/verification/rooms/${roomId}/chain`)}>Recompute hash chain</button></div>
+        <div className="row between"><h4>Room history</h4><button onClick={() => run("chain", `/v1/verification/rooms/${roomId}/chain`)}><ShieldCheck size={14} /> Recompute hash chain</button></div>
         {out.chain && <div className="small">{out.chain.ok ? "consistent" : `broken at #${out.chain.brokenAt}`} over {out.chain.events} events <Badge kind="recorded">RECORDED</Badge><div className="muted">{out.chain.meaning}</div></div>}
       </div>
       {s.snapshots.map((x: any) => (

@@ -26,7 +26,14 @@ export const short = (a?: string | null, n = 4) => (a ? `${a.slice(0, n)}…${a.
 export const fmtTime = (t?: string | number | null) => {
   if (t === null || t === undefined) return "";
   const d = typeof t === "number" ? new Date(t * 1000) : new Date(t);
-  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), hour: "2-digit", minute: "2-digit" });
 };
 export const pct = (s?: string | null) => (s === null || s === undefined ? "—" : `${(Number(s) * 100).toFixed(1)}%`);
 export const usdc = (raw?: string | number | null) => (raw === null || raw === undefined ? "—" : (Number(raw) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 6 }));
+
+/** The program stores names in 64 bytes. A name that fills all 64 and does not end like a sentence was probably cut off. */
+export const question = (q: string, filled: boolean) => {
+  const cut = filled && !/[?.!)]$/.test(q.trim());
+  return { text: cut ? `${q.trimEnd()}…` : q, cut };
+};

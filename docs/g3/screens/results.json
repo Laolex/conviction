@@ -1,10 +1,10 @@
 {
- "room": "5cf9e0e9-1ee7-4b2b-ab17-df47d99d9b8f",
+ "room": "88cc168a-6aae-4ccd-8cac-29850e49b0a8",
  "results": [
   {
    "name": "discover",
    "path": "/",
-   "chars": 4678,
+   "chars": 4877,
    "newErrors": [],
    "has": {
     "signedIn": true,
@@ -12,6 +12,7 @@
     "observed": false,
     "hypothetical": false,
     "simulated": false,
+    "chart": false,
     "consistent": false,
     "notEnabled": false
    }
@@ -19,7 +20,7 @@
   {
    "name": "rooms",
    "path": "/rooms",
-   "chars": 591,
+   "chars": 650,
    "newErrors": [],
    "has": {
     "signedIn": true,
@@ -27,14 +28,15 @@
     "observed": false,
     "hypothetical": false,
     "simulated": false,
+    "chart": false,
     "consistent": false,
     "notEnabled": false
    }
   },
   {
    "name": "room-dissent",
-   "path": "/rooms/5cf9e0e9-1ee7-4b2b-ab17-df47d99d9b8f",
-   "chars": 2182,
+   "path": "/rooms/88cc168a-6aae-4ccd-8cac-29850e49b0a8",
+   "chars": 2377,
    "newErrors": [],
    "has": {
     "signedIn": true,
@@ -42,14 +44,15 @@
     "observed": true,
     "hypothetical": false,
     "simulated": false,
+    "chart": false,
     "consistent": false,
     "notEnabled": false
    }
   },
   {
    "name": "room-evidence",
-   "path": "/rooms/5cf9e0e9-1ee7-4b2b-ab17-df47d99d9b8f/evidence",
-   "chars": 1706,
+   "path": "/rooms/88cc168a-6aae-4ccd-8cac-29850e49b0a8/evidence",
+   "chars": 1902,
    "newErrors": [],
    "has": {
     "signedIn": true,
@@ -57,14 +60,15 @@
     "observed": true,
     "hypothetical": false,
     "simulated": false,
+    "chart": false,
     "consistent": false,
     "notEnabled": false
    }
   },
   {
    "name": "room-lab",
-   "path": "/rooms/5cf9e0e9-1ee7-4b2b-ab17-df47d99d9b8f/scenarios",
-   "chars": 2535,
+   "path": "/rooms/88cc168a-6aae-4ccd-8cac-29850e49b0a8/scenarios",
+   "chars": 3307,
    "newErrors": [],
    "has": {
     "signedIn": true,
@@ -72,14 +76,15 @@
     "observed": true,
     "hypothetical": true,
     "simulated": true,
+    "chart": true,
     "consistent": false,
     "notEnabled": false
    }
   },
   {
    "name": "room-timeline",
-   "path": "/rooms/5cf9e0e9-1ee7-4b2b-ab17-df47d99d9b8f/timeline",
-   "chars": 1775,
+   "path": "/rooms/88cc168a-6aae-4ccd-8cac-29850e49b0a8/timeline",
+   "chars": 1972,
    "newErrors": [],
    "has": {
     "signedIn": true,
@@ -87,14 +92,15 @@
     "observed": false,
     "hypothetical": false,
     "simulated": false,
+    "chart": false,
     "consistent": false,
     "notEnabled": false
    }
   },
   {
    "name": "room-verify",
-   "path": "/rooms/5cf9e0e9-1ee7-4b2b-ab17-df47d99d9b8f/verify",
-   "chars": 2921,
+   "path": "/rooms/88cc168a-6aae-4ccd-8cac-29850e49b0a8/verify",
+   "chars": 3117,
    "newErrors": [],
    "has": {
     "signedIn": true,
@@ -102,14 +108,15 @@
     "observed": true,
     "hypothetical": true,
     "simulated": true,
+    "chart": false,
     "consistent": true,
     "notEnabled": true
    }
   },
   {
    "name": "room-execute",
-   "path": "/rooms/5cf9e0e9-1ee7-4b2b-ab17-df47d99d9b8f/execute",
-   "chars": 1247,
+   "path": "/rooms/88cc168a-6aae-4ccd-8cac-29850e49b0a8/execute",
+   "chars": 1443,
    "newErrors": [],
    "has": {
     "signedIn": true,
@@ -117,6 +124,7 @@
     "observed": false,
     "hypothetical": false,
     "simulated": false,
+    "chart": false,
     "consistent": false,
     "notEnabled": true
    }

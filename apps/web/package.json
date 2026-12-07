@@ -16,8 +16,11 @@
     "@solana/wallet-adapter-solflare": "0.6.34",
     "@solana/web3.js": "1.99.0",
     "buffer": "6.0.3",
+    "lucide-react": "1.88.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "recharts": "3.11.3",
+    "sonner": "2.0.8"
   },
   "devDependencies": {
     "@types/react": "19.3.3",

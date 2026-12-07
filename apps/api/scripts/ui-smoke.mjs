@@ -76,6 +76,12 @@ for (const [name, path] of pages) {
   const before = errors.length;
   await cdp("Page.navigate", { url: WEB + path });
   await new Promise((r) => setTimeout(r, 3500));
+  if (name === "room-lab") {
+    await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll(".rev input[type=checkbox]")].slice(0,2).forEach(c=>c.click())` });
+    await new Promise((r) => setTimeout(r, 500));
+    await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll("button")].find(b=>/Compare/.test(b.textContent))?.click()` });
+    await new Promise((r) => setTimeout(r, 2500));
+  }
   if (name === "room-verify") {
     await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll("button")].filter(b=>/Check|Recompute/.test(b.textContent)).forEach(b=>b.click())` });
     await new Promise((r) => setTimeout(r, 4000));
@@ -85,7 +91,7 @@ for (const [name, path] of pages) {
   writeFileSync(`${OUT}${name}.png`, Buffer.from(shot.result.data, "base64"));
   results.push({ name, path, chars: text.length, newErrors: errors.slice(before), has: {
     signedIn: text.includes("Signed in as"), yesCol: text.includes("YES theses"), observed: text.includes("OBSERVED"), hypothetical: text.includes("HYPOTHETICAL"),
-    simulated: text.includes("SIMULATED"), consistent: text.includes("consistent"), notEnabled: text.includes("not enabled"),
+    simulated: text.includes("SIMULATED"), chart: text.includes("YES price after simulated trade"), consistent: text.includes("consistent"), notEnabled: text.includes("not enabled"),
   } });
 }
 writeFileSync(`${OUT}results.json`, JSON.stringify({ room: room.id, results, errors }, null, 1));
