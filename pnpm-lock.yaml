@@ -72,6 +72,12 @@ importers:
 
   apps/web:
     dependencies:
+      '@fontsource/dm-sans':
+        specifier: '5'
+        version: 5.3.1
+      '@fontsource/space-grotesk':
+        specifier: '5'
+        version: 5.3.1
       '@solana/wallet-adapter-base':
         specifier: 0.9.28
         version: 0.9.28(@solana/web3.js@1.99.0(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@6.1.0))
@@ -578,6 +584,12 @@ packages:
 
   '@fastify/websocket@11.3.8':
     resolution: {integrity: sha512-S4FhzLUOl0RNz0/sk93TP1DX4vhObG4y9nG3RzTH2O/iyrVhJm1uSxvYbpj8EGI1pCfFOz0BUOBR9I1aOwqy3g==}
+
+  '@fontsource/dm-sans@5.3.1':
+    resolution: {integrity: sha512-qe5M3z4+aqz7XsfqUCCNnLDnjb1K/NbejQMdgtEECgT2skQLzFpStZrJFPkNRUoNhZaejt6xba57uA+FRyEzJg==}
+
+  '@fontsource/space-grotesk@5.3.1':
+    resolution: {integrity: sha512-z5zh+8Ik923J2wJy51NxiDVcGEV5PAkYCXKJ4PMle6m6A6p4nIYKdTcN+MWxxRvsQG25/8Cg3FzY7gn0V9Xsnw==}
 
   '@isaacs/ttlcache@1.4.1':
     resolution: {integrity: sha512-RQgQ4uQ+pLbqXfOmieB91ejmLwvSgv9nLx6sT6sD83s7umBypgg+OIBOBbEUiJXrfpnp9j0mRhYYdzp9uqq3lA==}
@@ -3709,6 +3721,10 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
+
+  '@fontsource/dm-sans@5.3.1': {}
+
+  '@fontsource/space-grotesk@5.3.1': {}
 
   '@isaacs/ttlcache@1.4.1': {}
 

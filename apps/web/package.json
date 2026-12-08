@@ -9,6 +9,8 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@fontsource/dm-sans": "5",
+    "@fontsource/space-grotesk": "5",
     "@solana/wallet-adapter-base": "0.9.28",
     "@solana/wallet-adapter-phantom": "0.9.30",
     "@solana/wallet-adapter-react": "0.15.40",

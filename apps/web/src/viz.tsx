@@ -5,8 +5,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { animate, AnimatePresence, motion, useInView, useMotionValue, useTransform } from "motion/react";
 
 export const C = {
-  yes: "#34d399", no: "#f87171", accent: "#818cf8", accent2: "#c4b5fd", hypo: "#fbbf24",
-  grid: "#232a36", axis: "#6b7588", text: "#e6e9ef", muted: "#8b95a7", bg: "#12151c",
+  yes: "#43d7a0", no: "#f07882", accent: "#8b72ff", accent2: "#b5a5ff", hypo: "#e9b65e", blue: "#6b9dff",
+  grid: "rgba(148,163,184,.14)", axis: "#65728a", text: "#eef2fb", muted: "#929db2", bg: "#111827",
 };
 
 const pctf = (v: number, d = 1) => `${(v * 100).toFixed(d)}%`;
@@ -64,7 +64,8 @@ function useWidth<T extends HTMLElement>() {
   useEffect(() => {
     const el = ref.current; if (!el) return;
     // Content width (excluding padding) so an SVG of this width never pushes its container wider.
-    const measure = () => { const cs = getComputedStyle(el); setW(Math.max(0, Math.floor(el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)))); };
+    // A transient 0 (element detached or mid-resize) keeps the last real width instead of unmounting the chart.
+    const measure = () => { const cs = getComputedStyle(el); const next = Math.floor(el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)); if (next > 0) setW(next); };
     const ro = new ResizeObserver(measure); ro.observe(el); measure();
     return () => ro.disconnect();
   }, []);
@@ -339,7 +340,7 @@ export function LineageTree({ nodes, onPick }: { nodes: TreeNode[]; onPick?: (id
               const p = layout.pos.get(n.id); if (!p) return null;
               return (
                 <motion.g key={n.id} initial={{ opacity: 0, x: px(p.col) - 12 }} animate={{ opacity: 1, x: px(p.col) }} transition={{ delay: 0.06 * i, type: "spring", stiffness: 120, damping: 16 }} style={{ cursor: onPick ? "pointer" : undefined }} onClick={() => onPick?.(n.id)}>
-                  <rect y={py(p.row)} width={colW - 24} height={40} rx={10} fill={n.kind === "snapshot" ? "#10243a" : n.selected ? "#272a4a" : "#1b2029"} stroke={n.kind === "snapshot" ? "#2f5f86" : n.selected ? C.accent : C.grid} />
+                  <rect y={py(p.row)} width={colW - 24} height={40} rx={10} fill={n.kind === "snapshot" ? "rgba(67,215,160,.08)" : n.selected ? "rgba(139,114,255,.18)" : "#151d2d"} stroke={n.kind === "snapshot" ? "rgba(67,215,160,.35)" : n.selected ? C.accent : "rgba(148,163,184,.24)"} />
                   <text x={10} y={py(p.row) + 17} fill={C.text} fontSize={11.5} fontWeight={600}>{n.label.slice(0, Math.floor((colW - 40) / 6.5))}</text>
                   <text x={10} y={py(p.row) + 31} fill={C.muted} fontSize={10}>{n.sub.slice(0, Math.floor((colW - 40) / 5.6))}</text>
                 </motion.g>

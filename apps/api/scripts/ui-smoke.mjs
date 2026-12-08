@@ -64,38 +64,56 @@ ws.addEventListener("message", (ev) => {
 });
 const cdp = (method, params = {}) => new Promise((res) => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({ id: i, method, params })); });
 await cdp("Runtime.enable"); await cdp("Page.enable"); await cdp("Network.enable");
-await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: Number(process.env.VH ?? 1000), deviceScaleFactor: 1, mobile: false });
 await cdp("Network.setCookie", { name: "__Host-cv_session", value: A.token, url: WEB, path: "/", secure: true, httpOnly: true, sameSite: "Lax" });
 
+const R = `/rooms/${room.id}`;
 const pages = [
-  ["discover", "/"], ["rooms", "/rooms"], ["room-dissent", `/rooms/${room.id}`], ["room-evidence", `/rooms/${room.id}/evidence`],
-  ["room-lab", `/rooms/${room.id}/scenarios`], ["room-timeline", `/rooms/${room.id}/timeline`], ["room-verify", `/rooms/${room.id}/verify`], ["room-execute", `/rooms/${room.id}/execute`],
+  ["discover", "/"], ["rooms", "/rooms"], ["room-overview", R], ["room-theses", `${R}/theses`], ["room-evidence", `${R}/evidence`],
+  ["room-lab", `${R}/scenarios`], ["room-snapshot", `${R}/snapshot`], ["room-activity", `${R}/activity`], ["room-verify", `${R}/verify`],
+  ["room-execute", `${R}/execute`], ["portfolio", "/portfolio"], ["classic-ui", `${R}?ui=classic`], ["back-to-new", "/?ui=new"],
 ];
+// Text each surface must show (real data + provenance labels).
+const expect = {
+  "discover": ["Markets worth investigating", "CACHE", "Curated creators"],
+  "rooms": ["Is AOC really at 17%?"],
+  "room-overview": ["Room summary", "Market trust", "Room theses", "Where the room disagrees", "Evidence in this room", "Room activity", "Latest snapshot", "Research progress", "OBSERVED", "CLAIM"],
+  "room-theses": ["YES theses", "NO theses", "Underpriced at 17%", "ASSUMPTIONS", "challenges this assumption"],
+  "room-evidence": ["Add evidence", "SOURCED", "Conviction did not verify this content"],
+  "room-lab": ["Scenario forks", "SCENARIO CONFIGURATION", "How far one trade moves the price", "Liquidity drains toward expiry", "Simulation results", "Scenario family tree", "From starting price to price after the trade", "HYPOTHETICAL", "SIMULATED"],
+  "room-snapshot": ["Snapshot metadata", "Captured market fields", "Integrity assessment", "Hash recompute: consistent", "Source provenance"],
+  "room-activity": ["Every contribution, in order", "RECORDED"],
+  "room-verify": ["consistent over", "Identity consistency", "Intent matched"],
+  "room-execute": ["not enabled in this build"],
+  "portfolio": ["Conviction holds no funds and no keys"],
+  "classic-ui": ["YES theses", "Where the room disagrees"],
+  "back-to-new": ["Markets worth investigating"],
+};
 const results = [];
 for (const [name, path] of pages) {
   const before = errors.length;
   await cdp("Page.navigate", { url: WEB + path });
-  await new Promise((r) => setTimeout(r, Number(process.env.WAIT ?? 3500)));
+  await new Promise((r) => setTimeout(r, Number(process.env.WAIT ?? 3500) + (results.length === 0 ? 8000 : 0))); // first load also compiles/caches the bundle
   if (name === "room-lab") {
-    await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll(".rev input[type=checkbox]")].slice(0,2).forEach(c=>c.click())` });
+    await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll(".chip-wrap input.rev-pick")].slice(0,2).forEach(c=>c.click())` });
     await new Promise((r) => setTimeout(r, 500));
-    await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll("button")].find(b=>/Compare/.test(b.textContent))?.click()` });
-    await new Promise((r) => setTimeout(r, 2500));
+    await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll("button")].find(b=>/^Compare [0-9]/.test(b.textContent.trim()))?.click()` });
+    await new Promise((r) => setTimeout(r, 3000));
   }
   if (name === "room-verify") {
-    await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll("button")].filter(b=>/Check|Recompute/.test(b.textContent)).forEach(b=>b.click())` });
-    await new Promise((r) => setTimeout(r, 4000));
+    await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll("button")].find(b=>/Run all checks/.test(b.textContent))?.click()` });
+    await new Promise((r) => setTimeout(r, 6000));
   }
+  if (process.env.DEBUG_EVAL && name === (process.env.DEBUG_PAGE ?? "room-lab")) console.log("debug", JSON.stringify((await cdp("Runtime.evaluate", { expression: process.env.DEBUG_EVAL, returnByValue: true })).result.result.value));
   const text = (await cdp("Runtime.evaluate", { expression: "document.body.innerText", returnByValue: true })).result.result.value ?? "";
   const shot = await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
   writeFileSync(`${OUT}${name}.png`, Buffer.from(shot.result.data, "base64"));
-  results.push({ name, path, chars: text.length, newErrors: errors.slice(before), has: {
-    signedIn: text.includes("Signed in as"), yesCol: text.includes("YES theses"), observed: text.includes("OBSERVED"), hypothetical: text.includes("HYPOTHETICAL"),
-    simulated: text.includes("SIMULATED"), arrows: text.includes("From starting price to price after the trade"), impact: text.includes("How far one trade moves the price"), decay: text.includes("Liquidity drains toward expiry"), tree: text.includes("Scenario family tree"), disagree: text.includes("Where the room disagrees"), strip: text.includes("Observed price at each snapshot"), activity: text.includes("Room activity"), consistent: text.includes("consistent"), notEnabled: text.includes("not enabled"),
-  } });
+  const missing = (expect[name] ?? []).filter((t) => !text.includes(t));
+  results.push({ name, path, chars: text.length, newErrors: errors.slice(before), missing });
 }
 writeFileSync(`${OUT}results.json`, JSON.stringify({ room: room.id, results, errors }, null, 1));
-for (const r of results) console.log(r.name.padEnd(14), "chars", String(r.chars).padStart(5), "errors", r.newErrors.length, JSON.stringify(r.has));
+for (const r of results) console.log(r.name.padEnd(14), "chars", String(r.chars).padStart(5), "errors", r.newErrors.length, r.missing.length ? `MISSING ${JSON.stringify(r.missing)}` : "ok");
+const failed = results.filter((r) => r.missing.length);
 if (errors.length) console.log("JS errors:\n" + errors.slice(0, 10).join("\n"));
 ws.close(); chrome.kill();
-process.exit(errors.length ? 1 : 0);
+process.exit(errors.length || failed.length ? 1 : 0);

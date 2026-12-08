@@ -3,10 +3,10 @@ import { ConnectionProvider, WalletProvider, useWallet } from "@solana/wallet-ad
 import { WalletModalProvider, WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
-import { api, ApiFailure, crid, fmtTime, pct, question, setCsrf, short, usdc } from "./api";
+import { api, ApiFailure, crid, fmtTime, pct, question, setCsrf, short, usdc } from "../api";
 import { Toaster, toast } from "sonner";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { ArrowPlot, CountUp, DepthDecay, DisagreementPlot, Gauge, ImpactCurve, LineageTree, Ring, SnapshotStrip, Source, type CurvePoint, type TreeNode } from "./viz";
+import { ArrowPlot, CountUp, DepthDecay, DisagreementPlot, Gauge, ImpactCurve, LineageTree, Ring, SnapshotStrip, Source, type CurvePoint, type TreeNode } from "../viz";
 import {
   Camera, CheckCircle2, Circle, Compass, Copy, FlaskConical, GitBranch, History, LogOut, MessageSquareWarning,
   Plus, Scale, ShieldCheck, Users, Wallet, ArrowRight, FileText, Link2,
