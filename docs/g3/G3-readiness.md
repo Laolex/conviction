@@ -19,8 +19,19 @@ Each line is evidence, not a claim of design. "Open" means no evidence yet.
 | Gate tolerance vs plan | **Deviation recorded.** The plan targeted 1e-9 against the scipy oracle. Measured: SDK `phi` exact; SDK `capitalPhi` differs by ≤ 6.9e-8; reserves differ by ≤ 2.6e-7 of depth; swap output by ≤ 1.1e-7 relative. Gate set to 1e-6 (depth-relative for reserves). Equality with the vendored helper and the protocol SDK remains exact | `math.test.ts`, `helpers.ts` |
 | SDK `phiInv` finding | The SDK's `phiInv` is not an exact inverse of its `capitalPhi` in the tails (price error up to ~5e-4 at p = 0.0005). Not used; `capitalPhiInverse` inverts the SDK `capitalPhi` numerically (error ≤ 1e-9) | `math.test.ts` |
 | Copy lint | Built (`pnpm copy-lint`) | `scripts/copy-lint.mjs` |
-| A2, A3, A6, A8, A11, A25, A33, A36–A45 | Open | — |
-| Dependency findings F01–F13 | Open (no reachability assessment yet) | — |
+| A2 wallet-adapter | **Resolved.** `@solana/wallet-adapter-react` 0.15.40, `-phantom` 0.9.30, `-solflare` 0.6.34 in use; Phantom sign-in works (team, 2026-12-07) | `apps/web/package.json` |
+| A3 data layer | **Resolved by choice:** raw SQL migrations (`001_init.sql`: 16 triggers, 58 CHECK constraints; `002_roles.sql`) with `pg` 8.23.1 and typed queries. No ORM | `apps/api/migrations/` |
+| A6 single origin + WebSocket | **Resolved.** Caddy reverse proxy serves the SPA and proxies `/v1` and `/v1/ws`; live smoke test shows the room WebSocket `live` | `deploy/Caddyfile`; `docs/g3/screens-live/` |
+| A8 providers | **Resolved for reads.** Helius primary, OrbitFlare secondary; both `ok` from the server (`/v1/healthz`, 2026-12-08 12:15 UTC); snapshots record `two_provider`. Independence declared, not proven | `docs/rpc-providers.md` |
+| A11 builder wallet | **Resolved.** Builder `HsbF…mZmk` created and curated; one third-party Devnet creator (`ECNY…4JTS`) curated and labelled "not Conviction" in the UI | `market_authorities` seed in `deploy/api-entrypoint.sh` |
+| A25 wallets without `signMessage` | Accepted as out of scope (as designed) | — |
+| A33 database roles | **Partly resolved.** Two roles exist and are enforced: `conviction_migrator` (owner, migrations only) and `conviction_app` (column-level `UPDATE` grants, e.g. `theses(retracted_at, current_rev)` only). The worker, relay and verifier roles of DM §1a are not created because those processes are not built | `002_roles.sql` |
+| A36, A37, A38, A43, A44 | **Deferred with execution (S7/S8).** Not run; wallet spikes need separate written authorization | — |
+| A39 two providers comparable | **Partly resolved:** identity fields from `getAccountInfo` compare equal across Helius and OrbitFlare. `getTransaction` comparability (needed for S8) not tested | snapshot `secondary_observation` |
+| A40 risk-owner roles | **Open:** the team must assign SEC §15 roles to laole and ema. Blocks final dispositions in the dependency register | — |
+| A41 identity fields immutable | **Resolved by source search** of `sparkfun-labs/pm-amm` @ `d5b407b`: `authority`, `market_id`, `collateral_mint`, `yes_mint`, `no_mint`, `vault`, `start_ts`, `end_ts` are assigned only in `initialize_market`, `launch_vault_market`, `launch_vault_group_leg` and `launch_bet_vault`, each of which creates the market PDA with `init`; no `set_inner`, `realloc` or raw data writes. Assumes the deployed program matches this source (G1) | grep over `anchor/programs/pm_amm/src` |
+| A42 `swap` account flags | **Resolved.** Pinned IDL: writable = `signer` (also signer), `market`, `yes_mint`, `no_mint`, `vault`, `user_collateral`, `user_yes`, `user_no`, `dao_usdc`, `creator_usdc` (optional); read-only = `collateral_mint`, `token_program` (fixed address). Matches ARCH §9.2 exactly | `@pm-amm/sdk/src/idl/pm_amm.json` |
+| Dependency findings F01–F13 (+F14–F16) | **Assessed; dispositions proposed, pending the Security reviewer (A40).** No finding is reachable from request data in the API or browser today; F03–F05, F08, F09 must be reassessed before S7 | `docs/g3/G3-dependency-reachability.md` |
 | Wallet interaction (spikes 3, 6) | Not run; needs separate written authorization | — |
 
 ## Environment (2026-12-07)
@@ -31,7 +42,7 @@ Each line is evidence, not a claim of design. "Open" means no evidence yet.
 | Builder wallet (A11) | Created on the operator's machine at the team's request: public key `HsbFHRNQbvyYfioG9z1ChAYY6vYL8MBkoEyEMUXmZmk`. Secret key in `~/conviction-secrets/builder-devnet.json` (0600, folder 0700), outside the repo, never printed. Unfunded. Devnet only |
 | RPC primary (Helius) | Key provided by the team in `.env`; Devnet genesis check passes |
 | RPC secondary (OrbitFlare) | Key provided by the team in `.env`; requests from this machine return `-32404 IP not whitelisted` until the license whitelists this IP or switches to API Key Only mode |
-| A8 / A39 / A43 | Open until OrbitFlare answers |
+| A8 / A39 / A43 | A8 resolved for reads (see above); A39 partly; A43 deferred with S8 |
 
 ## Build status (2026-12-07, evening)
 
@@ -43,7 +54,7 @@ Each line is evidence, not a claim of design. "Open" means no evidence yet.
 | Bug found by tests | Event replay ordered `seq` as text (`seq::text` alias), so `10` sorted before `2`; fixed in the events endpoint and WebSocket replay |
 | Second RPC operator | OrbitFlare still refused (`IP not whitelisted`): this machine's public IP changed from 102.89.34.68 to 102.88.105.51. The public Solana Devnet RPC (different operator) is used as the second provider meanwhile, labeled in every result |
 | Not built | Execution (S7/S8), worker process and its DB roles, AI drafts, allow-list CLI. Deviations: Vite SPA instead of Next.js; verification rows written by the API process (no worker yet); authorship triggers not implemented (API checks authorship; immutability triggers are) |
-| Not tested with a real wallet | Sign-in via Phantom/Solflare `signMessage` (A25, A45) |
+| Real wallet | Phantom sign-in tested by the team on a developer machine (2026-12-07; first attempt cancelled wallet-side, second succeeded). Solflare not tested. A two-wallet run on the live URL is still to do |
 
 | A45 auth Chain ID line | **Resolved by failure in real use.** Phantom refused the genesis-based `Chain ID: solana:EtWT…` with "cannot be shown due to invalid formatting". Changed to the wallet-standard `solana:devnet` (matches `@solana/wallet-standard-chains`) |
 
@@ -58,4 +69,24 @@ Each line is evidence, not a claim of design. "Open" means no evidence yet.
 | memreda | Stopped with `docker compose down` (volumes kept: pgdata, objects, caddy-data, caddy-config). Backup on the operator machine: `~/memreda/var/aws/backup-20261207-1514/` (pg_dumpall, env, objects and caddy volumes) |
 | SSH | Lightsail firewall port 22 now allows `102.89.0.0/16` (existing) and `102.88.105.51/32` (added for this deploy). The memreda-demo key (exposed in a chat transcript) was removed from `authorized_keys`; access is by `~/conviction-secrets/conviction-deploy-ed25519` only |
 | AWS access used | Profile `civ0-staging` (SSO, account 087355356343), with the team's explicit permission. Only changes made: one Lightsail port-22 rule edit |
-| OrbitFlare | Team is whitelisting `32.198.170.150`. Until then the public Solana Devnet RPC is the second provider, labeled in results |
+| OrbitFlare | Whitelisted for `32.198.170.150`; `ok` from the server since 2026-12-07 (`two_provider` snapshots) |
+
+## Reproducibility (2026-12-08)
+
+Fresh `git clone` of commit `30f94a5` into an empty directory, no cached `node_modules`:
+
+| Step | Result |
+|---|---|
+| `pnpm install --frozen-lockfile` (pnpm 9.15.4, Node 24.19.0, `ignore-scripts=true`) | Done in 18.6 s |
+| `tsc --noEmit` for `packages/pmamm`, `apps/api`, `apps/web` | 0 errors each |
+| Engine tests | 7 files, 224 passed |
+| API journey tests (local PostgreSQL 16, real Devnet reads) | 1 file, 14 passed |
+| Web production build | Built |
+| Copy lint | 0 banned phrases |
+| UI smoke test (production build, 13 surfaces incl. retired UI) | 0 JS errors, every surface's expected text present |
+
+Review archives: use `scripts/snapshot.sh`. It archives tracked files at `HEAD` only and adds `REVISION.txt` (commit, branch, clean/dirty), so archives carry their commit and never include `node_modules` or env files.
+
+## UI (2026-12-08)
+
+The G3 validation UI is retired to `apps/web/src/legacy/` and remains reachable with `?ui=classic`. The current UI (`apps/web/src/app/`) ports the layout and visual language of the `conviction-frontend` prototype onto the real API. None of the prototype's sample data, illustrative formula or demo buttons were carried over.
