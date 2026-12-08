@@ -195,6 +195,47 @@ export function labRoutes(app: FastifyInstance, db: Db) {
     return { snapshot: snap, all_same_snapshot: true, items: ordered, deltas };
   });
 
+  // ------------------------------------------------------------------ curve preview (not stored, not hashed; labeled SIMULATED PREVIEW)
+  // Price-impact curve for one direction from a snapshot, for the observed state and (optionally) a hypothetical state,
+  // plus the pool depth decay L_eff(t) = L0 * sqrt(T - t) from the snapshot to market end. Same pinned engine as scenarios.
+  app.post<{ Params: { id: string } }>("/v1/rooms/:id/scenarios/curve", async (req) => {
+    const s = requireSession(req);
+    const b = parse(z.object({
+      snapshot_id: uuid,
+      direction: z.enum(["usdcToYes", "usdcToNo"]).default("usdcToYes"),
+      max_amount_raw: z.string().regex(/^[1-9]\d{0,12}$/).default("10000000"),
+      points: z.number().int().min(8).max(48).default(32),
+      hypothetical: z.array(assumptionSchema).max(2).default([]),
+      as_of_unix: z.number().int().optional(),
+    }).strict(), req.body);
+    const m = await membership(db, req.params.id, s.userId);
+    const snap = await loadSnapshot(db, b.snapshot_id);
+    if (snap.room_id !== req.params.id || snap.market_pda !== m.marketPda) throw notFound();
+    if (b.hypothetical.some((a: any) => a.type === "trade")) throw bad("hypothetical must not contain trades");
+    const max = Number(b.max_amount_raw);
+    const sizes = Array.from({ length: b.points }, (_, i) => Math.max(1000, Math.round((max * (i + 1)) / b.points)));
+    const series = (assumptions: any[]) => sizes.map((amt) => {
+      const r = runSim(snap, [...assumptions, { type: "trade", direction: b.direction, amount_in_raw: String(amt) }], { as_of_unix: b.as_of_unix, slippage_bps: 100 });
+      const t = r.result.output.trades[0]!;
+      return { amount_in_raw: String(amt), out: t.out, min_output: t.min_output, price_before: t.price_before, price_after: t.price_after, avg_price: t.avg_price };
+    });
+    const observed = series([]);
+    const hypothetical = b.hypothetical.length ? series(b.hypothetical) : null;
+    const d = snap.decoded;
+    const asOf = b.as_of_unix ?? Math.floor(new Date(snap.retrieved_at).getTime() / 1000);
+    const start = Math.min(asOf, d.end_ts - 1), end = d.end_ts;
+    const lz = Number(d.l_zero);
+    const decay = Array.from({ length: 41 }, (_, i) => {
+      const t = Math.round(start + ((end - start) * i) / 40);
+      return { t, l_eff: (lz * Math.sqrt(Math.max(end - t, 1))).toFixed(2) };
+    });
+    return {
+      provenance: { class: "simulated", preview: true, snapshot_id: snap.id, snapshot_hash: hex(snap.hash), slot: String(snap.slot) },
+      direction: b.direction, as_of_unix: asOf, observed, hypothetical, decay,
+      note: "Simulated preview from the snapshot with the pinned pm-AMM engine (2% fee, time-decaying liquidity). Not stored, not a market price, not a forecast.",
+    };
+  });
+
   // ------------------------------------------------------------------ verification (TERM 3 to 5; API 8.3, 8.4)
   app.get<{ Params: { sid: string } }>("/v1/verification/snapshots/:sid", async (req) => {
     const s = requireSession(req);

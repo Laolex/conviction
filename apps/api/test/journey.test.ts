@@ -213,6 +213,22 @@ describe("two-participant research journey", () => {
     expect(cmp.json().deltas[0].output_diff.length).toBeGreaterThan(0);
   });
 
+  it("curve preview: monotonic price impact from the snapshot, hypothetical curve starts at its price, members only", async () => {
+    const r = await post(A, `/v1/rooms/${roomId}/scenarios/curve`, { snapshot_id: snapId, max_amount_raw: "5000000", points: 12, hypothetical: [{ type: "hypothetical_price", price: "0.60" }] });
+    expect(r.statusCode).toBe(200);
+    const c = r.json();
+    expect(c.provenance.class).toBe("simulated");
+    expect(c.provenance.preview).toBe(true);
+    const after = c.observed.map((p: any) => Number(p.price_after));
+    for (let i = 1; i < after.length; i++) expect(after[i]).toBeGreaterThanOrEqual(after[i - 1]);
+    expect(Number(c.hypothetical[0].price_before)).toBeCloseTo(0.6, 6);
+    expect(c.decay.length).toBe(41);
+    expect(Number(c.decay[0].l_eff)).toBeGreaterThan(Number(c.decay[40].l_eff));
+    expect((await post(C, `/v1/rooms/${roomId}/scenarios/curve`, { snapshot_id: snapId })).statusCode).toBe(404);
+    const st = (await get(A, `/v1/rooms/${roomId}/state`)).json();
+    expect(Number(st.snapshots[0].probability_yes)).toBeGreaterThan(0);
+  });
+
   it("13. verification: snapshot integrity, market identity, scenario lineage and event chain", async () => {
     const v = (await get(B, `/v1/verification/snapshots/${snapId}`)).json();
     expect(v.integrity.result).toBe("consistent");

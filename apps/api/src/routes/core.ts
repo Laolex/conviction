@@ -250,7 +250,10 @@ export async function roomState(db: Db, roomId: string) {
         state: room.decoded ? { ...stateSummary(room.decoded, now), provenance: { class: "observed", tier: "cache", slot: String(room.slot), retrieved_at: room.retrieved_at, source: `solana-devnet rpc:${room.rpc_label}`, stale: room.stale } } : null,
       },
     },
-    members, theses, evidence, challenges, snapshots, scenarios,
+    members, theses, evidence, challenges,
+    // Observed P(YES) of each snapshot at its own accrual time, computed by the pinned engine (not by the browser).
+    snapshots: snapshots.map((x: any) => ({ ...x, probability_yes: stateSummary(x.decoded, x.decoded.last_accrual_ts).probability_yes, l_eff_at_capture: stateSummary(x.decoded, Math.floor(new Date(x.retrieved_at).getTime() / 1000)).l_eff })),
+    scenarios,
   };
 }
 
