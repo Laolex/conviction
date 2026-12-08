@@ -158,3 +158,5 @@ blockquote{margin:8px 0;padding:9px 12px;border-left:3px solid #43d7a055;backgro
 .grounding-card{border:1px solid #2a3550;border-radius:10px;padding:12px 14px;background:#ffffff05}
 .grounding-item{display:flex;flex-direction:column;gap:6px;border-top:1px solid #ffffff10;padding-top:8px}
 .grounding-item input,.grounding-item select{max-width:100%}
+.sens-bar{height:6px;min-width:90px;background:#ffffff12;border-radius:3px;overflow:hidden}
+.sens-bar i{display:block;height:100%;background:#8b7cf6}

@@ -7,7 +7,7 @@ import { api, ApiFailure, crid, pct, short, usdc } from "../api";
 import { ArrowPlot, CountUp, DepthDecay, ImpactCurve, LineageTree, type CurvePoint, type TreeNode } from "../viz";
 import { Err, Note, PanelHead, Prov, Tag, copy, useAction, useSession } from "./ui";
 import { dirLabel, snapP } from "./model";
-import { GroundingCard, GroundingEditor, buildGrounding, emptyDraft, groundedOnCell, type InputRow } from "./grounding";
+import { GroundingCard, GroundingEditor, SensitivityPanel, buildGrounding, emptyDraft, groundedOnCell, type InputRow } from "./grounding";
 
 export function Lab({ s, roomId }: { s: any; roomId: string }) {
   const { me } = useSession();
@@ -211,6 +211,7 @@ function ResultsPanel({ s, roomId, sc, compare, setCompare }: { s: any; roomId: 
           <button className="button button-secondary button-small" onClick={() => copy(JSON.stringify({ scenario: sc.id, revision: r.id, input_hash: r.input_hash, output_hash: r.simulation.output_hash, engine: r.simulation.engine_version ?? r.engine_version }), "Result metadata")}><Copy size={13} /> Copy</button>
         </div>
         <GroundingCard s={s} roomId={roomId} r={r} sc={sc} />
+        <SensitivityPanel roomId={roomId} r={r} />
         <p className="footnote">Limits: {o.disclosures.join(", ").replace(/_/g, " ")}.</p>
       </>}
     </section>

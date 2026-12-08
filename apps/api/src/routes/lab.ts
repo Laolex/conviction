@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   GENESIS_HASH, NETWORK, PROGRAM_ID, SNAPSHOT_HASH_VERSION, SWAP_DIRECTIONS,
   canonicalJson, engineVersion, identityEqual, identityFields, simulate, snapshotHash, snapshotPreimage, simInputHash, simOutputHash,
-  SimulationInputError, type SimulationInput,
+  SimulationInputError, DISCLOSURE_TRADE_OUTSIDE_RANGE, PRICE_MAX, PRICE_MIN, type SimulationInput,
 } from "@conviction/pmamm";
 import type { Db, Tx } from "../db";
 import { clientRequestId, hex, membership, parse, requireSession, requireWrite, roomWrite, uuid } from "../common";
@@ -241,6 +241,59 @@ export function labRoutes(app: FastifyInstance, db: Db) {
     };
   });
 
+  // ------------------------------------------------------------------ sensitivity sweep (G5 step 2; not stored, not hashed)
+  // Re-runs one stored revision with the same snapshot, config, trade and other inputs, changing only the hypothetical price,
+  // across a band the caller states. Requires the revision to be grounded on that price input (design: grounded inputs only).
+  // It reports how the simulated result moves; it does not say which value is right, and it is not a forecast.
+  app.post<{ Params: { id: string } }>("/v1/rooms/:id/scenarios/sensitivity", async (req) => {
+    const s = requireSession(req);
+    const dec = z.string().regex(/^0\.\d{1,9}$/);
+    const b = parse(z.object({ revision_id: uuid, band: z.object({ low: dec, high: dec, steps: z.number().int().min(3).max(21) }).strict() }).strict(), req.body);
+    await membership(db, req.params.id, s.userId);
+    const rev = (await db.query("SELECT r.id, r.assumptions, r.config, r.input_hash, sc.room_id, sc.root_snapshot_id FROM scenario_revisions r JOIN scenarios sc ON sc.id=r.scenario_id WHERE r.id=$1", [b.revision_id])).rows[0];
+    if (!rev || rev.room_id !== req.params.id) throw notFound();
+    const low = Number(b.band.low), high = Number(b.band.high);
+    if (!(low >= PRICE_MIN && high <= PRICE_MAX && low < high)) throw bad(`band must satisfy ${PRICE_MIN} <= low < high <= ${PRICE_MAX}`);
+    const assumptions: any[] = rev.assumptions;
+    const priceIdx = assumptions.findIndex((a) => a.type === "hypothetical_price");
+    if (priceIdx < 0) throw new ApiError(422, "unsupported", "This revision has no hypothetical price to vary.");
+    if (!assumptions.some((a) => a.type === "trade")) throw new ApiError(422, "unsupported", "This revision has no trade; there is nothing to compare across the band.");
+    const g = (await loadGroundings(db, [rev.id])).get(rev.id);
+    if (!g || !g.items.some((i: any) => i.engine_assumption_index === priceIdx)) throw conflict("not_grounded", "Ground the hypothetical price first (record why you chose it), then test how much the result depends on it.");
+    const snap = await loadSnapshot(db, rev.root_snapshot_id);
+    const authors = String(assumptions[priceIdx].price);
+    // Grid in integer nano-units so the same band always gives the same prices.
+    const nano = (x: string) => Math.round(Number(x) * 1e9);
+    const lo = nano(b.band.low), hi = nano(b.band.high);
+    const grid = new Set<number>(Array.from({ length: b.band.steps }, (_, i) => lo + Math.round(((hi - lo) * i) / (b.band.steps - 1))));
+    grid.add(nano(authors));
+    const fmt = (n: number) => (n / 1e9).toFixed(9);
+    const points = [...grid].sort((x, y) => x - y).map((n) => {
+      const varied = assumptions.map((a, i) => (i === priceIdx ? { ...a, price: fmt(n) } : a));
+      const r = runSim(snap, varied, { as_of_unix: rev.config.as_of_unix, slippage_bps: rev.config.slippage_bps });
+      const t = r.result.output.trades[0]!;
+      return {
+        price: fmt(n), is_authors_value: n === nano(authors),
+        trade: { out: t.out, min_output: t.min_output, fee: t.fee, avg_price: t.avg_price, price_before: t.price_before, price_after: t.price_after, post_state_status: t.post_state_status },
+        outside_modeled_range: r.result.output.disclosures.includes(DISCLOSURE_TRADE_OUTSIDE_RANGE),
+      };
+    });
+    const outs = points.map((p) => BigInt(p.trade.out)), after = points.map((p) => Number(p.trade.price_after));
+    const big = (xs: bigint[], f: (a: bigint, b: bigint) => bigint) => String(xs.reduce(f));
+    return {
+      provenance: { class: "simulated", preview: true, revision_id: rev.id, input_hash: hex(rev.input_hash), snapshot_hash: hex(snap.hash), slot: String(snap.slot), grounding_hash: g.grounding_hash },
+      varied: { engine_assumption_index: priceIdx, type: "hypothetical_price", authors_value: authors },
+      band: b.band,
+      held_fixed: assumptions.filter((_, i) => i !== priceIdx),
+      points,
+      summary: {
+        out: { min: big(outs, (a, c) => (a < c ? a : c)), max: big(outs, (a, c) => (a > c ? a : c)) },
+        price_after: { min: Math.min(...after).toFixed(9), max: Math.max(...after).toFixed(9) },
+        points_outside_modeled_range: points.filter((p) => p.outside_modeled_range).length,
+      },
+      note: "Simulated preview. Same snapshot, trade and other inputs as the stored revision; only the hypothetical starting price changes. It shows how much the result moves across the band you chose. It does not say which starting price is right and is not a forecast.",
+    };
+  });
   // ------------------------------------------------------------------ verification (TERM 3 to 5; API 8.3, 8.4)
   app.get<{ Params: { sid: string } }>("/v1/verification/snapshots/:sid", async (req) => {
     const s = requireSession(req);

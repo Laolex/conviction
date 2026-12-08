@@ -176,3 +176,76 @@ describe("grounded scenarios", () => {
     } finally { await c.end(); }
   });
 });
+describe("sensitivity sweep (G5 step 2): simulated preview, nothing stored", () => {
+  const sweepUrl = () => `/v1/rooms/${roomId}/scenarios/sensitivity`;
+  let grounded: string, groundedOnTradeOnly: string, ungrounded: string, groundedStored: any;
+  beforeAll(async () => {
+    const mk = (u: User, name: string, grounding?: any) => post(u, scenarioUrl(), { client_request_id: crid(), name, parent: { kind: "snapshot", id: snapId }, assumptions: [price("0.72"), trade], ...(grounding ? { grounding } : {}) });
+    const g = await mk(A, "swept", { thesis_id: thesisB, items: [{ engine_assumption_index: 0, evidence_ids: [evClaim], rationale: "Price anchored on the hunch." }] });
+    expect(g.statusCode).toBe(201);
+    grounded = g.json().revision.id;
+    groundedOnTradeOnly = (await mk(A, "trade only", { items: [{ engine_assumption_index: 1, evidence_ids: [evClaim], rationale: "Small test trade." }] })).json().revision.id;
+    ungrounded = (await mk(A, "plain")).json().revision.id;
+    groundedStored = await revisionOf(A, grounded);
+  });
+  const sweep = (u: User, revision_id: string, band: any = { low: "0.60", high: "0.80", steps: 5 }) => post(u, sweepUrl(), { revision_id, band });
+  it("varies only the price: the author's own point reproduces the stored simulation exactly", async () => {
+    const r = await sweep(B, grounded);
+    expect(r.statusCode).toBe(200);
+    const j = r.json();
+    expect(j.provenance).toMatchObject({ class: "simulated", preview: true, revision_id: grounded });
+    expect(j.held_fixed).toEqual([trade]);
+    expect(j.varied).toMatchObject({ engine_assumption_index: 0, authors_value: "0.72" });
+    const mine = j.points.find((p: any) => p.is_authors_value);
+    const stored = groundedStored.simulation.output.trades[0];
+    expect(mine.trade.out).toBe(stored.out);
+    expect(mine.trade.price_after).toBe(stored.price_after);
+    expect(mine.trade.avg_price).toBe(stored.avg_price);
+  });
+  it("returns the band's grid plus the author's value, ordered, with a plain min/max summary", async () => {
+    const j = (await sweep(A, grounded)).json();
+    expect(j.points.map((p: any) => p.price)).toEqual(["0.600000000", "0.650000000", "0.700000000", "0.720000000", "0.750000000", "0.800000000"]);
+    const after = j.points.map((p: any) => Number(p.trade.price_after));
+    for (let i = 1; i < after.length; i++) expect(after[i]).toBeGreaterThanOrEqual(after[i - 1]!); // a higher starting price never ends lower after the same buy
+    expect(j.summary.price_after.min).toBe(j.points[0].trade.price_after);
+    expect(j.summary.price_after.max).toBe(j.points[j.points.length - 1].trade.price_after);
+    const outs = j.points.map((p: any) => BigInt(p.trade.out));
+    expect(BigInt(j.summary.out.min)).toBe(outs.reduce((a: bigint, c: bigint) => (a < c ? a : c)));
+    expect(j.note).toMatch(/not a forecast/);
+  });
+  it("is deterministic and writes nothing: no event, no scenario, no simulation", async () => {
+    const before = await state(A);
+    const one = (await sweep(A, grounded)).json(), two = (await sweep(A, grounded)).json();
+    expect(two).toEqual(one);
+    const after = await state(A);
+    expect(after.as_of_seq).toBe(before.as_of_seq);
+    expect(after.scenarios.length).toBe(before.scenarios.length);
+    expect(after.room.last_event_hash).toBe(before.room.last_event_hash);
+  });
+  it("only grounded price inputs can be swept", async () => {
+    const a = await sweep(A, ungrounded);
+    expect(a.statusCode).toBe(409);
+    expect(a.json().code).toBe("not_grounded");
+    expect((await sweep(A, groundedOnTradeOnly)).statusCode).toBe(409); // grounded, but not on the price
+  });
+  it("rejects bad bands and unknown or foreign revisions; non-members get 404", async () => {
+    expect((await sweep(A, grounded, { low: "0.80", high: "0.60", steps: 5 })).statusCode).toBe(400);
+    expect((await sweep(A, grounded, { low: "0.60", high: "0.60", steps: 5 })).statusCode).toBe(400);
+    expect((await sweep(A, grounded, { low: "0.00001", high: "0.5", steps: 5 })).statusCode).toBe(400); // below the program's price bound
+    expect((await sweep(A, grounded, { low: "0.6", high: "0.8", steps: 2 })).statusCode).toBe(400);
+    expect((await sweep(A, grounded, { low: "0.6", high: "0.8", steps: 22 })).statusCode).toBe(400);
+    expect((await sweep(A, grounded, { low: "0.6", high: "0.8", steps: 5, extra: 1 } as any)).statusCode).toBe(400);
+    expect((await sweep(A, randomUUID())).statusCode).toBe(404);
+    expect((await sweep(C, grounded)).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: sweepUrl(), headers: { origin: ORIGIN }, payload: { revision_id: grounded, band: { low: "0.6", high: "0.8", steps: 5 } } })).statusCode).toBe(401);
+  });
+  it("flags points where the trade is too large for the float curve model", async () => {
+    const big = await post(A, scenarioUrl(), { client_request_id: crid(), name: "huge trade", parent: { kind: "snapshot", id: snapId },
+      assumptions: [price("0.5"), { type: "liquidity_scale", factor: "0.01" }, { type: "trade", direction: "usdcToYes", amount_in_raw: "1000000000000" }],
+      grounding: { items: [{ engine_assumption_index: 0, evidence_ids: [evClaim], rationale: "x" }] } });
+    expect(big.statusCode).toBe(201);
+    const j = (await sweep(A, big.json().revision.id)).json();
+    expect(j.summary.points_outside_modeled_range).toBeGreaterThan(0);
+    expect(j.points.every((p: any) => typeof p.outside_modeled_range === "boolean")).toBe(true);
+  });
+});

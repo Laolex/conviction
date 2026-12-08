@@ -1,8 +1,8 @@
 // G5 stage 1: scenario grounding UI. A grounding is the author's CLAIM about why an input was chosen. Conviction records it,
 // shows who made it and lets others ask about it. It never says an input is "supported" or "correct".
 import { useState } from "react";
-import { Link2 } from "lucide-react";
-import { api, crid, short } from "../api";
+import { Link2, Sigma } from "lucide-react";
+import { api, crid, pct, short, usdc } from "../api";
 import { Err, Prov, Tag, useAction } from "./ui";
 import { activeAssumptions, challengesOn, evKind, isLive, isOpen, who } from "./model";
 export type InputType = "hypothetical_price" | "liquidity_scale" | "trade";
@@ -117,4 +117,47 @@ export function groundedOnCell(g: any) {
   if (!g) return <Tag>UNGROUNDED</Tag>;
   const n = g.items.length, ev = new Set(g.items.flatMap((i: any) => i.evidence.map((e: any) => e.id))).size;
   return <span className="small">{g.thesis ? `${g.thesis.side} “${String(g.thesis.title).slice(0, 24)}”` : "no thesis"} · {n} input{n > 1 ? "s" : ""}, {ev} evidence <Prov kind="claim" /> <code>{g.grounding_hash.slice(0, 10)}…</code></span>;
+}
+/**
+ * Sensitivity sweep (G5 step 2). Shown only when the revision's hypothetical price is grounded. The band is the author's to state,
+ * so it starts empty. Results are a SIMULATED PREVIEW: nothing is stored, and no value is called right or likely.
+ */
+export function SensitivityPanel({ roomId, r }: { roomId: string; r: any }) {
+  const priceIdx = (r.assumptions ?? []).findIndex((a: any) => a.type === "hypothetical_price");
+  const hasTrade = (r.assumptions ?? []).some((a: any) => a.type === "trade");
+  const grounded = !!r.grounding?.items?.some((i: any) => i.engine_assumption_index === priceIdx);
+  const [low, setLow] = useState(""), [high, setHigh] = useState(""), [steps, setSteps] = useState(9);
+  const [res, setRes] = useState<any>(null);
+  const act = useAction();
+  if (priceIdx < 0 || !hasTrade || !grounded) return null;
+  const toDec = (v: string) => { const n = Number(v); return Number.isFinite(n) && n > 0 && n < 100 ? (n / 100).toFixed(4) : null; };
+  const lo = toDec(low), hi = toDec(high);
+  const valid = lo !== null && hi !== null && Number(lo) < Number(hi) && Number(lo) >= 0.0001 && Number(hi) <= 0.9999;
+  const run = async () => { const out = await act.run(() => api("POST", `/v1/rooms/${roomId}/scenarios/sensitivity`, { revision_id: r.id, band: { low: lo, high: hi, steps } })); if (out) setRes(out); };
+  const span = res ? Math.max(Number(res.summary.price_after.max) - Number(res.summary.price_after.min), 1e-9) : 1;
+  return (
+    <div className="grounding-card">
+      <div className="row-between"><strong><Sigma size={14} /> How much does this result depend on the starting price?</strong><Prov kind="simulated">SIMULATED PREVIEW</Prov></div>
+      <div className="muted small">Re-runs this revision with the same snapshot, trade and other inputs, changing only the hypothetical starting price across a band you state. Nothing is saved.</div>
+      <div className="field-grid">
+        <label className="field-label">Band low (YES price, %)<input inputMode="decimal" value={low} onChange={(e) => setLow(e.target.value)} placeholder="e.g. 60" /></label>
+        <label className="field-label">Band high (%)<input inputMode="decimal" value={high} onChange={(e) => setHigh(e.target.value)} placeholder="e.g. 80" /></label>
+        <label className="field-label">Points<select value={steps} onChange={(e) => setSteps(Number(e.target.value))}>{[5, 9, 13, 21].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+        <button className="button button-secondary button-small" disabled={!valid || act.busy} onClick={run}>{act.busy ? "Running…" : "Run sweep"}</button>
+      </div>
+      <Err e={act.error} />
+      {res && <>
+        <table className="data-table"><thead><tr><th>Starting YES price</th><th>Tokens out</th><th>Price after the trade</th><th /></tr></thead>
+          <tbody>{res.points.map((p: any) => (
+            <tr key={p.price} className={p.is_authors_value ? "active" : ""}>
+              <td>{pct(p.price)} {p.is_authors_value && <Tag tone="blue">AUTHOR'S VALUE</Tag>}</td>
+              <td>{usdc(p.trade.out)}</td>
+              <td>{pct(p.trade.price_after)}{p.outside_modeled_range && <> <Tag tone="amber" title="The trade is too large for the float64 curve solve; this row is not reliable">OUTSIDE MODELED RANGE</Tag></>}</td>
+              <td><div className="sens-bar"><i style={{ width: `${Math.max(2, ((Number(p.trade.price_after) - Number(res.summary.price_after.min)) / span) * 100)}%` }} /></div></td>
+            </tr>))}</tbody></table>
+        <div className="small">Across {pct(res.points[0].price)} to {pct(res.points[res.points.length - 1].price)}: tokens out {usdc(res.summary.out.min)} to {usdc(res.summary.out.max)}; price after {pct(res.summary.price_after.min)} to {pct(res.summary.price_after.max)}.</div>
+        <div className="muted small">{res.note}</div>
+      </>}
+    </div>
+  );
 }

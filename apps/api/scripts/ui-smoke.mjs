@@ -81,7 +81,7 @@ const expect = {
   "room-overview": ["Room summary", "Market trust", "Room theses", "Where the room disagrees", "Evidence in this room", "Room activity", "Latest snapshot", "Research progress", "OBSERVED", "CLAIM"],
   "room-theses": ["YES theses", "NO theses", "Underpriced at 17%", "ASSUMPTIONS", "challenges this assumption"],
   "room-evidence": ["Add evidence", "SOURCED", "Conviction did not verify this content"],
-  "room-lab": ["Scenario forks", "SCENARIO CONFIGURATION", "How far one trade moves the price", "Liquidity drains toward expiry", "Simulation results", "Scenario family tree", "From starting price to price after the trade", "HYPOTHETICAL", "SIMULATED", "Why these inputs?", "GROUNDING HASH", "cites disputed evidence", "UNGROUNDED", "Grounded on"],
+  "room-lab": ["Scenario forks", "SCENARIO CONFIGURATION", "How far one trade moves the price", "Liquidity drains toward expiry", "Simulation results", "Scenario family tree", "From starting price to price after the trade", "HYPOTHETICAL", "SIMULATED", "Why these inputs?", "GROUNDING HASH", "cites disputed evidence", "UNGROUNDED", "Grounded on", "How much does this result depend on the starting price?", "AUTHOR'S VALUE", "Across 20.0% to 30.0%"],
   "room-snapshot": ["Snapshot metadata", "Captured market fields", "Integrity assessment", "Hash recompute: consistent", "Source provenance"],
   "room-activity": ["Every contribution, in order", "RECORDED"],
   "room-verify": ["consistent over", "Identity consistency", "Intent matched"],
@@ -102,6 +102,12 @@ for (const [name, path] of pages) {
     await new Promise((r) => setTimeout(r, 3000));
     await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll(".fork-item")].find(b=>b.textContent.includes("Poll shift"))?.click()` }); // grounded scenario's card
     await new Promise((r) => setTimeout(r, 800));
+    const setVal = (ph, v) => `(()=>{const el=[...document.querySelectorAll("input")].find(i=>i.placeholder==="${ph}"); if(!el) return; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,"${v}"); el.dispatchEvent(new Event("input",{bubbles:true}));})()`;
+    await cdp("Runtime.evaluate", { expression: setVal("e.g. 60", "20") });
+    await cdp("Runtime.evaluate", { expression: setVal("e.g. 80", "30") });
+    await new Promise((r) => setTimeout(r, 400));
+    await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Run sweep")?.click()` }); // sensitivity sweep on the grounded price
+    await new Promise((r) => setTimeout(r, 3000));
   }
   if (name === "room-verify") {
     await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll("button")].find(b=>/Run all checks/.test(b.textContent))?.click()` });
