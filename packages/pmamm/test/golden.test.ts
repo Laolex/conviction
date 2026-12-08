@@ -4,6 +4,7 @@ import { simulate, snapshotHash, decodeMarket, GENESIS_HASH, PMAMM_SIM_VERSION }
 import { fixture, rawOf, fx } from "./helpers";
 
 // 162 output hashes produced identically on Node 22.23.5 and Node 24.19.0 (G3 spike 13, A19).
+// Regenerated on Node 24 for pmamm-sim/1.1.0: 65 outputs that exceed the modeled curve range gained a disclosure; the other 97 are unchanged. Node 22 not re-run.
 const golden = readFileSync(fx("golden-sim-hashes.txt"), "utf8").trim().split("\n").map((l) => l.split(" "));
 describe("golden simulation hashes (cross-Node determinism)", () => {
   it(`reproduces all ${golden.length} recorded hashes on Node ${process.versions.node}`, () => {

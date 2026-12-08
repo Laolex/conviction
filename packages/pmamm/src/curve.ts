@@ -71,3 +71,12 @@ export function invariantResidual(p: Pool): number {
   const u = (p.y - p.x) / p.lEff;
   return (p.y - p.x) * capitalPhi(u) + p.lEff * phi(u) - p.y;
 }
+/**
+ * True when a post-trade pool is not on the pm-AMM curve, which happens when the 200-step bisection in solveU
+ * is pinned to the edge of its [-40, 40] interval (a trade far larger than the pool). curveOut and postTrade keep
+ * returning the same numbers as the vendored helper; callers use this to say those numbers are not reliable.
+ */
+export function isOutsideModeledRange(after: Pool): boolean {
+  const r = Math.abs(invariantResidual(after));
+  return !(Number.isFinite(after.x) && Number.isFinite(after.y) && after.x >= 0 && after.y >= 0 && r <= 1e-6 * after.lEff);
+}

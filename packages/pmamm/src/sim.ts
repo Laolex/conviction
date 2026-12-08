@@ -1,6 +1,6 @@
 import { canonicalJson } from "./canonical";
 import { decodeMarket, type MarketFields } from "./decode";
-import { postTrade, curveOut, priceOf, SWAP_DIRECTIONS, type Pool, type SwapDirection } from "./curve";
+import { isOutsideModeledRange, postTrade, curveOut, priceOf, SWAP_DIRECTIONS, type Pool, type SwapDirection } from "./curve";
 import { PRICE_MAX, PRICE_MIN, reservesFromPrice, stateAt } from "./math";
 import { simInputHash, simOutputHash } from "./hash";
 import { PMAMM_SIM_VERSION, SWAP_FEE_BPS } from "./constants";
@@ -27,6 +27,11 @@ export class SimulationInputError extends Error {
 /** V1 decision (plan S0 spike 12): one trade per scenario, because only usdcToYes post-state is oracle-validated (A17). */
 export const MAX_TRADES = 1;
 
+/**
+ * Part of input_hash. It names the Node major on purpose: the API recomputes a stored scenario only when its recorded
+ * engine_version equals the running one (routes/lab.ts), so a different Node major is reported as "not re-run" rather than
+ * as a mismatch. output_hash does not contain it, and the golden test shows outputs are equal across Node 22 and 24.
+ */
 export function engineVersion(nodeMajor = process.versions.node.split(".")[0] ?? "unknown"): string {
   return `${PMAMM_SIM_VERSION}+sdk0.2.0+helpers9aec1550+node${nodeMajor}`;
 }
@@ -56,6 +61,8 @@ export const DISCLOSURES = [
   "authority_resolution",
 ] as const;
 
+/** Added to `disclosures` only when a trade is too large for the float64 curve solve (output and post-state are then unreliable). */
+export const DISCLOSURE_TRADE_OUTSIDE_RANGE = "trade_exceeds_modeled_range" as const;
 export interface SimulationOutput {
   observed_ref: { snapshot_hash: string };
   as_of_unix: number;
@@ -97,6 +104,7 @@ export function simulate(raw: Uint8Array, input: SimulationInput): SimulationRes
   if (prices.length + scales.length + trades.length !== input.assumptions.length) throw new SimulationInputError("validation_error", "unknown assumption type");
 
   const observed = stateAt(m, asOf);
+  if (!(observed.lEff > 0)) throw new SimulationInputError("market_not_eligible", "market has no liquidity (zero effective depth)");
   let pool: Pool = { x: observed.x, y: observed.y, lEff: observed.lEff };
   let hypo: SimulationOutput["hypothetical_state"] = null;
   const derivedFrom: string[] = [];
@@ -118,6 +126,7 @@ export function simulate(raw: Uint8Array, input: SimulationInput): SimulationRes
   if (derivedFrom.length) hypo = { class: "hypothetical", price: f9(priceOf(pool)), x: f6(pool.x), y: f6(pool.y), l_eff: f6(pool.lEff), derived_from: derivedFrom };
 
   const tradeOut: SimulationOutput["trades"] = [];
+  let outsideRange = false;
   let cur = pool;
   for (const t of trades) {
     if (!SWAP_DIRECTIONS.includes(t.direction)) throw new SimulationInputError("validation_error", "unknown direction");
@@ -131,6 +140,7 @@ export function simulate(raw: Uint8Array, input: SimulationInput): SimulationRes
     const feeOut = usdcOut ? Math.floor((gross * SWAP_FEE_BPS) / 10_000) : 0;
     const out = gross - feeOut;
     const { pool: after, status } = postTrade(cur, t.direction, dNet);
+    if (isOutsideModeledRange(after)) outsideRange = true;
     tradeOut.push({
       direction: t.direction,
       amount_in_raw: String(amountIn),
@@ -152,7 +162,7 @@ export function simulate(raw: Uint8Array, input: SimulationInput): SimulationRes
     state_at_as_of: { class: "observed_rescaled", price: f9(observed.price), x: f6(observed.x), y: f6(observed.y), l_eff: f6(observed.lEff), seconds_left: observed.secondsLeft },
     hypothetical_state: hypo,
     trades: tradeOut,
-    disclosures: DISCLOSURES,
+    disclosures: outsideRange ? [...DISCLOSURES, DISCLOSURE_TRADE_OUTSIDE_RANGE] : DISCLOSURES,
   };
   canonicalJson(output); // asserts the output contains no floats before hashing
   return { input_hash: simInputHash(input), output, output_hash: simOutputHash(output) };

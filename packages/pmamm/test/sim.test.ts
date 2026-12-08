@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { simulate, engineVersion, snapshotHash, decodeMarket, stateAt, GENESIS_HASH, SimulationInputError, type SimulationInput } from "../src";
+import { simulate, engineVersion, DISCLOSURE_TRADE_OUTSIDE_RANGE, isOutsideModeledRange, reservesFromPrice, postTrade, snapshotHash, decodeMarket, stateAt, GENESIS_HASH, SimulationInputError, type SimulationInput } from "../src";
 import { quoteSwap } from "../vendor/pm-amm-helpers";
 import { fixture, rawOf, anchorMarket } from "./helpers";
 
@@ -109,5 +109,22 @@ describe("input validation", () => {
   it("rejects a corrupted account", () => {
     const c = raw.slice(); c[0] = (c[0] ?? 0) ^ 1;
     expect(() => simulate(c, base())).toThrow();
+  });
+});
+describe("trades beyond the modeled curve range are disclosed, not silent", () => {
+  it("isOutsideModeledRange is false for ordinary trades and true when the solve is pinned to its bound", () => {
+    const p = reservesFromPrice(0.5, 1000);
+    expect(isOutsideModeledRange(postTrade(p, "usdcToYes", 10).pool)).toBe(false);
+    expect(isOutsideModeledRange(postTrade(p, "usdcToYes", 1000 * 100).pool)).toBe(true);
+  });
+  it("a trade that is small relative to depth carries no extra disclosure", () => {
+    const small = simulate(raw, base({ assumptions: [{ type: "trade", direction: "usdcToYes", amount_in_raw: "1000" }] }));
+    expect(small.output.disclosures).not.toContain(DISCLOSURE_TRADE_OUTSIDE_RANGE);
+  });
+  it("a trade far larger than the pool is flagged in the output (and therefore in output_hash)", () => {
+    const huge = simulate(raw, base({ assumptions: [{ type: "hypothetical_price", price: "0.5" }, { type: "liquidity_scale", factor: "0.01" }, { type: "trade", direction: "usdcToYes", amount_in_raw: "1000000000000" }] }));
+    expect(huge.output.disclosures).toContain(DISCLOSURE_TRADE_OUTSIDE_RANGE);
+    const plain = simulate(raw, base({ assumptions: [{ type: "trade", direction: "usdcToYes", amount_in_raw: "1000" }] }));
+    expect(huge.output_hash).not.toBe(plain.output_hash);
   });
 });

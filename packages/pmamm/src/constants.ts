@@ -35,4 +35,4 @@ export const MARKET_OFFSETS = {
 } as const;
 
 export const SNAPSHOT_HASH_VERSION = 1 as const;
-export const PMAMM_SIM_VERSION = "pmamm-sim/1.0.0" as const;
+export const PMAMM_SIM_VERSION = "pmamm-sim/1.1.0" as const;

@@ -49,6 +49,12 @@ describe("oracle swap vectors (buy YES with net USDC, p = 0.5, L = 1000): spike 
       expect(Math.abs(priceOf(after) - r.price_new)).toBeLessThan(ORACLE_TOL);
     });
   }
+  it("floored output differs from the oracle's floored output by at most 1 raw unit (float64 vs fixed point)", () => {
+    for (const r of rows) {
+      const mine = Math.floor(curveOut({ x: r.x, y: r.y, lEff: r.l_eff }, "usdcToYes", r.delta_in));
+      expect(Math.abs(mine - Math.floor(r.output)), `delta_in ${r.delta_in}`).toBeLessThanOrEqual(1);
+    }
+  });
   it("covers only usdc->yes (so multi-trade stays disabled in V1)", () => {
     expect(new Set(rows.map((r) => `${r.side_in}->${r.side_out}`))).toEqual(new Set(["usdc->yes"]));
   });
