@@ -21,3 +21,9 @@
 		file_server
 	}
 }
+
+# Alternate and former hostnames (e.g. www., the old sslip.io URL) redirect to the canonical site. Each needs DNS pointing
+# here; Caddy obtains a certificate for each before redirecting.
+{$REDIRECT_HOSTS} {
+	redir https://{$SITE}{uri} permanent
+}
