@@ -91,7 +91,7 @@ for (const [name, path] of pages) {
   writeFileSync(`${OUT}${name}.png`, Buffer.from(shot.result.data, "base64"));
   results.push({ name, path, chars: text.length, newErrors: errors.slice(before), has: {
     signedIn: text.includes("Signed in as"), yesCol: text.includes("YES theses"), observed: text.includes("OBSERVED"), hypothetical: text.includes("HYPOTHETICAL"),
-    simulated: text.includes("SIMULATED"), chart: text.includes("YES price after simulated trade"), consistent: text.includes("consistent"), notEnabled: text.includes("not enabled"),
+    simulated: text.includes("SIMULATED"), arrows: text.includes("From starting price to price after the trade"), impact: text.includes("How far one trade moves the price"), decay: text.includes("Liquidity drains toward expiry"), tree: text.includes("Scenario family tree"), disagree: text.includes("Where the room disagrees"), strip: text.includes("Observed price at each snapshot"), activity: text.includes("Room activity"), consistent: text.includes("consistent"), notEnabled: text.includes("not enabled"),
   } });
 }
 writeFileSync(`${OUT}results.json`, JSON.stringify({ room: room.id, results, errors }, null, 1));

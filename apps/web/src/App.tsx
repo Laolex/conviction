@@ -5,7 +5,8 @@ import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
 import { api, ApiFailure, crid, fmtTime, pct, question, setCsrf, short, usdc } from "./api";
 import { Toaster, toast } from "sonner";
-import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from "recharts";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { ArrowPlot, CountUp, DepthDecay, DisagreementPlot, Gauge, ImpactCurve, LineageTree, Ring, SnapshotStrip, Source, type CurvePoint, type TreeNode } from "./viz";
 import {
   Camera, CheckCircle2, Circle, Compass, Copy, FlaskConical, GitBranch, History, LogOut, MessageSquareWarning,
   Plus, Scale, ShieldCheck, Users, Wallet, ArrowRight, FileText, Link2,
@@ -332,7 +333,7 @@ function Room({ roomId, tab }: { roomId: string; tab: string }) {
         <div className="tabs">{tabs.map(([k, label]) => <Link key={k} to={`/rooms/${roomId}${k === "dissent" ? "" : `/${k}`}`} className={`tab ${tab === k ? "on" : ""}`}>{label}</Link>)}</div>
       </div>
       <Journey s={s} roomId={roomId} />
-      {tab === "dissent" && <Dissent s={s} roomId={roomId} />}
+      {tab === "dissent" && <><RoomOverview s={s} roomId={roomId} live={room.events} /><Dissent s={s} roomId={roomId} /></>}
       {tab === "evidence" && <EvidencePanel s={s} roomId={roomId} />}
       {tab === "scenarios" && <Lab s={s} roomId={roomId} />}
       {tab === "timeline" && <Timeline roomId={roomId} live={room.events} />}
@@ -342,9 +343,9 @@ function Room({ roomId, tab }: { roomId: string; tab: string }) {
   );
 }
 
-function Journey({ s, roomId }: { s: any; roomId: string }) {
+function journeySteps(s: any): [string, boolean, string][] {
   const live = (x: any) => !x.retracted_at;
-  const steps: [string, boolean, string][] = [
+  return [
     ["Two participants", s.members.filter((m: any) => m.status === "active").length >= 2, "Invite a second person with the Invite button."],
     ["Shared snapshot", s.snapshots.length > 0, "Capture a snapshot so both of you reason from the same observed state."],
     ["YES thesis", s.theses.some((t: any) => t.side === "YES" && live(t)), "Someone argues YES on the Dissent tab."],
@@ -353,13 +354,71 @@ function Journey({ s, roomId }: { s: any; roomId: string }) {
     ["A challenge", s.challenges.length > 0, "Challenge an assumption or dispute evidence."],
     ["Competing scenarios", s.scenarios.length >= 2, "Run at least two scenarios from the snapshot in the Scenario Lab."],
   ];
+}
+
+function Journey({ s, roomId }: { s: any; roomId: string }) {
+  const steps = journeySteps(s);
   const done = steps.filter((x) => x[1]).length;
   const next = steps.find((x) => !x[1]);
   return (
     <div className="journey">
-      <div className="journey-steps">{steps.map(([label, ok]) => <span key={label} className={`jstep ${ok ? "ok" : ""}`}>{ok ? <CheckCircle2 size={14} /> : <Circle size={14} />} {label}</span>)}</div>
-      <div className="small muted">{done}/{steps.length} · {next ? <>Next: {next[2]}</> : <>Research complete. <Link to={`/rooms/${roomId}/verify`}>Verify it <ArrowRight size={12} /></Link></>}</div>
+      <Ring done={done} total={steps.length} size={52} />
+      <div className="stack" style={{ gap: 6, minWidth: 0 }}>
+        <div className="journey-steps">{steps.map(([label, ok]) => (
+          <motion.span key={label} layout className={`jstep ${ok ? "ok" : ""}`} animate={ok ? { scale: [1, 1.08, 1] } : {}} transition={{ duration: 0.35 }}>
+            {ok ? <CheckCircle2 size={14} /> : <Circle size={14} />} {label}</motion.span>))}</div>
+        <div className="small muted">{done}/{steps.length} research steps · {next ? <>Next: {next[2]}</> : <>Research complete. <Link to={`/rooms/${roomId}/verify`}>Verify it <ArrowRight size={12} /></Link></>}</div>
+      </div>
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ Room overview (animated bento)
+const evLabel = (e: any) => `${e.type.replace(/_/g, " ")}${e.payload?.title ? ` · ${e.payload.title}` : ""}${e.payload?.kind ? ` · ${e.payload.kind}` : ""}`;
+
+function RoomOverview({ s, roomId, live }: { s: any; roomId: string; live: any[] }) {
+  const { me } = useSession();
+  const [recent, setRecent] = useState<any[]>([]);
+  useEffect(() => { api("GET", `/v1/rooms/${roomId}/events?after_seq=0&limit=500`).then((r) => setRecent(r.items.slice(-5).reverse())).catch(() => {}); }, [roomId, live.length]);
+  const st = s.room.market.state;
+  const p = st ? Number(st.probability_yes) : null;
+  const marketLabel = st ? `CACHE @${st.provenance.slot}` : "no cached state";
+  const stances = s.theses.filter((t: any) => !t.retracted_at).map((t: any) => {
+    const r = latest(t);
+    return { id: t.id, who: who(s, t.author_user_id, t.author_wallet), side: t.side, confidence: r.confidence_bps / 10000, title: r.title, mine: t.author_user_id === me!.user.id };
+  });
+  const points = s.snapshots.map((x: any) => ({ id: x.id, t: new Date(x.retrieved_at).getTime() / 1000, p: Number(x.probability_yes ?? probOf(x.decoded)), slot: String(x.slot), label: x.label ?? null, corroboration: x.corroboration }));
+  return (
+    <>
+      <div className="bento">
+        <motion.div className="tile hero-tile" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+          <div className="muted small">Market P(YES) now</div>
+          {p !== null ? <>
+            <Gauge p={p} size={190} />
+            <div className="hero-num"><CountUp value={p * 100} format={(v) => `${v.toFixed(1)}%`} /></div>
+            <div className="small"><Badge kind="observed">CACHE</Badge> {st.provenance.stale && <Badge kind="warn">STALE</Badge>} <span className="muted">slot {st.provenance.slot}</span></div>
+          </> : <div className="muted">No cached state.</div>}
+        </motion.div>
+        <motion.div className="tile span2" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.06 }}>
+          <SnapshotStrip points={points} />
+        </motion.div>
+        <motion.div className="tile feed" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.12 }}>
+          <div className="row between"><b>Room activity</b><Badge kind="recorded">RECORDED</Badge></div>
+          <ul className="feed-list">
+            <AnimatePresence initial={false}>
+              {recent.map((e) => (
+                <motion.li key={e.seq} layout initial={{ opacity: 0, x: -14, backgroundColor: "rgba(129,140,248,.18)" }} animate={{ opacity: 1, x: 0, backgroundColor: "rgba(129,140,248,0)" }} exit={{ opacity: 0 }} transition={{ duration: 0.5 }}>
+                  <span className="feed-who">{who(s, e.actor_user_id, e.actor_wallet)}</span> <span className="feed-what">{evLabel(e)}</span>
+                  <span className="muted tiny">#{e.seq} · {fmtTime(e.created_at)}</span>
+                </motion.li>))}
+            </AnimatePresence>
+          </ul>
+          {recent.length === 0 && <div className="muted small">Nothing yet.</div>}
+          <Link to={`/rooms/${roomId}/timeline`} className="small">Full timeline →</Link>
+        </motion.div>
+      </div>
+      <DisagreementPlot stances={stances} market={p} marketLabel={marketLabel} />
+    </>
   );
 }
 
@@ -388,7 +447,12 @@ function Dissent({ s, roomId }: { s: any; roomId: string }) {
       {(["YES", "NO"] as const).map((side) => (
         <section key={side} className="col">
           <h3 className={`side ${side}`}>{side} theses</h3>
-          {s.theses.filter((t: any) => t.side === side).map((t: any) => <ThesisCard key={t.id} t={t} s={s} roomId={roomId} />)}
+          <AnimatePresence initial={false}>
+            {s.theses.filter((t: any) => t.side === side).sort((a: any, b: any) => Number(!!a.retracted_at) - Number(!!b.retracted_at)).map((t: any) => (
+              <motion.div key={t.id} layout="position" initial={{ opacity: 0, y: 14, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }} transition={{ type: "spring", stiffness: 260, damping: 26 }}>
+                <ThesisCard t={t} s={s} roomId={roomId} />
+              </motion.div>))}
+          </AnimatePresence>
           <ThesisComposer side={side} roomId={roomId} snapshots={s.snapshots} />
         </section>
       ))}
@@ -644,11 +708,36 @@ function Lab({ s, roomId }: { s: any; roomId: string }) {
   const [name, setName] = useState("");
   const [usePrice, setUsePrice] = useState(true), [price, setPrice] = useState("0.72");
   const [useScale, setUseScale] = useState(false), [scale, setScale] = useState("0.5");
-  const [useTrade, setUseTrade] = useState(true), [dir, setDir] = useState("usdcToYes"), [amount, setAmount] = useState("10");
+  const [useTrade, setUseTrade] = useState(true), [dir, setDir] = useState("usdcToYes"), [amount, setAmount] = useState("0.25");
   const [compare, setCompare] = useState<string[]>([]);
   const [cmp, setCmp] = useState<any>(null);
   const act = useAction();
   const revs = s.scenarios.flatMap((sc: any) => sc.revisions.map((r: any) => ({ ...r, sc })));
+  const hypo = useMemo(() => {
+    const a: any[] = [];
+    if (usePrice) a.push({ type: "hypothetical_price", price });
+    if (useScale) a.push({ type: "liquidity_scale", factor: scale });
+    return a;
+  }, [usePrice, price, useScale, scale]);
+  const tree: TreeNode[] = useMemo(() => {
+    const ownerOfRev = new Map<string, string>();
+    s.scenarios.forEach((sc: any) => sc.revisions.forEach((r: any) => ownerOfRev.set(r.id, sc.id)));
+    return [
+      ...s.snapshots.map((x: any) => ({ id: `snapshot:${x.id}`, parent: null, kind: "snapshot" as const, label: `Snapshot ${x.label ?? ""} @${x.slot}`, sub: `P(YES) ${pct(x.probability_yes ?? probOf(x.decoded))} · ${x.hash.slice(0, 10)}…`, selected: parent === `snapshot:${x.id}` })),
+      ...s.scenarios.map((sc: any) => {
+        const last = sc.revisions[sc.revisions.length - 1];
+        const t = last?.simulation?.output?.trades?.[0];
+        const par = sc.parent_revision_id && ownerOfRev.get(sc.parent_revision_id) ? `sc:${ownerOfRev.get(sc.parent_revision_id)}` : `snapshot:${sc.root_snapshot_id}`;
+        return { id: `sc:${sc.id}`, parent: par, kind: "scenario" as const, label: sc.name, sub: `${sc.revisions.length} rev · ${short(sc.author_wallet)}${t ? ` · → ${pct(t.price_after)}` : ""}`, selected: !!last && parent === `revision:${last.id}` };
+      }),
+    ];
+  }, [s, parent]);
+  const pick = (id: string) => {
+    if (id.startsWith("snapshot:")) { setParent(id); toast("New scenarios will start from this snapshot"); return; }
+    const sc = s.scenarios.find((x: any) => `sc:${x.id}` === id);
+    const last = sc?.revisions[sc.revisions.length - 1];
+    if (last) { setParent(`revision:${last.id}`); toast(`New scenarios will fork ${sc.name} r${last.rev_no}`); }
+  };
   const submit = async (reviseOf?: any) => {
     const assumptions: any[] = [];
     if (usePrice) assumptions.push({ type: "hypothetical_price", price });
@@ -664,6 +753,8 @@ function Lab({ s, roomId }: { s: any; roomId: string }) {
       <section>
         <h3>Scenario Lab</h3>
         <p className="muted small">A scenario starts from an observed snapshot, adds your assumptions, and runs the pm-AMM curve (time-dependent liquidity, 2% fee) on Conviction's server. Outputs are estimates; identical inputs always give the same hash.</p>
+        <LabCharts s={s} roomId={roomId} parent={parent} hypothetical={hypo} direction={dir} amount={amount} />
+        <LineageTree nodes={tree} onPick={pick} />
         {s.scenarios.length === 0 && <div className="card muted">No scenarios yet.</div>}
         {s.scenarios.map((sc: any) => (
           <div key={sc.id} className="card">
@@ -683,11 +774,15 @@ function Lab({ s, roomId }: { s: any; roomId: string }) {
               <tr><td>Price after</td>{cmp.items.map((i: any) => <td key={i.revision_id}>{i.output.trades[0] ? pct(i.output.trades[0].price_after) : "—"}</td>)}</tr>
               <tr><td>Output hash</td>{cmp.items.map((i: any) => <td key={i.revision_id} className="mono">{i.output_hash.slice(0, 12)}…</td>)}</tr>
             </tbody></table>
-          <CompareChart data={cmp.items.map((i: any) => ({
-                name: `${i.scenario_name.slice(0, 22)} r${i.rev_no}`,
-                start: Number(((i.output.hypothetical_state ?? i.output.state_at_as_of).price) * 100),
-                after: i.output.trades[0] ? Number(i.output.trades[0].price_after) * 100 : null,
-              }))} />
+          <ArrowPlot rows={cmp.items.map((i: any) => {
+            const sc = s.scenarios.find((x: any) => x.name === i.scenario_name && x.revisions.some((r: any) => r.id === i.revision_id));
+            return {
+              id: i.revision_id, name: `${i.scenario_name} r${i.rev_no}`, who: sc ? short(sc.author_wallet) : "",
+              start: Number((i.output.hypothetical_state ?? i.output.state_at_as_of).price),
+              after: i.output.trades[0] ? Number(i.output.trades[0].price_after) : null,
+              hypothetical: !!i.output.hypothetical_state, outTokens: i.output.trades[0] ? usdc(i.output.trades[0].out) : null,
+            };
+          })} />
           <div className="muted small">{cmp.deltas[0].output_diff.length} output fields differ.</div>
         </div>}
       </section>
@@ -714,29 +809,39 @@ function Lab({ s, roomId }: { s: any; roomId: string }) {
   );
 }
 
-function CompareChart({ data }: { data: { name: string; start: number; after: number | null }[] }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [w, setW] = useState(0);
+// Live price-impact and depth-decay preview for the snapshot the form starts from (SIMULATED PREVIEW, not stored).
+function LabCharts({ s, roomId, parent, hypothetical, direction, amount }: { s: any; roomId: string; parent: string; hypothetical: any[]; direction: string; amount: string }) {
+  const snapId = useMemo(() => {
+    if (parent.startsWith("snapshot:")) return parent.slice(9);
+    if (parent.startsWith("revision:")) { const sc = s.scenarios.find((x: any) => x.revisions.some((r: any) => r.id === parent.slice(9))); if (sc) return sc.root_snapshot_id as string; }
+    return s.snapshots[s.snapshots.length - 1]?.id as string | undefined;
+  }, [parent, s]);
+  const dir = direction === "usdcToNo" ? "usdcToNo" : "usdcToYes";
+  const amt = Number(amount);
+  // The curve spans 0 to the trade size in the form (at least 0.01, at most 1,000,000 units).
+  const maxRaw = String(Math.round(Math.min(Math.max(Number.isFinite(amt) && amt > 0 ? amt : 1, 0.01), 1e6) * 1e6));
+  const key = JSON.stringify({ snapId, dir, maxRaw, hypothetical });
+  const [data, setData] = useState<{ key: string; observed: CurvePoint[]; hypothetical: CurvePoint[] | null; decay: { t: number; l_eff: string }[]; as_of_unix: number } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
-    const el = ref.current; if (!el) return;
-    const ro = new ResizeObserver(() => setW(el.clientWidth));
-    ro.observe(el); setW(el.clientWidth);
-    return () => ro.disconnect();
-  }, []);
+    if (!snapId) return;
+    let off = false;
+    const t = setTimeout(() => {
+      api("POST", `/v1/rooms/${roomId}/scenarios/curve`, { snapshot_id: snapId, direction: dir, max_amount_raw: maxRaw, points: 32, hypothetical })
+        .then((r) => { if (!off) { setData({ key, ...r }); setErr(null); } })
+        .catch((e) => { if (!off) setErr(e instanceof ApiFailure ? e.body?.title ?? e.message : String(e?.message ?? e)); });
+    }, 350);
+    return () => { off = true; clearTimeout(t); };
+  }, [key, roomId]);
+  if (!snapId) return <div className="viz"><div className="viz-empty">Capture a snapshot on the Dissent tab to see how trades would move this market.</div></div>;
   return (
-    <div className="chart" ref={ref}>
-      {w > 0 && (
-        <BarChart width={w} height={240} data={data} margin={{ top: 8, right: 8, left: -12, bottom: 0 }} barGap={4}>
-          <CartesianGrid stroke="#2a313d" vertical={false} />
-          <XAxis dataKey="name" tick={{ fill: "#8b95a7", fontSize: 11 }} interval={0} />
-          <YAxis unit="%" domain={[0, 100]} tick={{ fill: "#8b95a7", fontSize: 11 }} />
-          <Tooltip contentStyle={{ background: "#161a21", border: "1px solid #2a313d" }} formatter={(v: any) => `${Number(v).toFixed(1)}%`} />
-          <Legend wrapperStyle={{ fontSize: 12 }} />
-          <Bar dataKey="start" name="YES price used (observed or hypothetical)" fill="#7c9cff" radius={[3, 3, 0, 0]} maxBarSize={56} />
-          <Bar dataKey="after" name="YES price after simulated trade" fill="#c3a6ff" radius={[3, 3, 0, 0]} maxBarSize={56} />
-        </BarChart>
-      )}
-      <div className="muted tiny">Simulated estimates. Not market prices, not forecasts.</div>
+    <div className="lab-charts">
+      {err && <div className="err">Preview not available for these assumptions: {err}</div>}
+      {data ? <>
+        <ImpactCurve key={`ic-${data.key}`} observed={data.observed} hypothetical={data.hypothetical} unitLabel={dir === "usdcToNo" ? "mUSDC spent on NO" : "mUSDC spent on YES"} />
+        <DepthDecay series={data.decay} asOf={data.as_of_unix} />
+      </> : <div className="viz"><div className="viz-empty">Simulating the curve…</div></div>}
+      {direction !== dir && <Source>The preview curve covers buys only; your form's trade ({dirLabel[direction]}) is simulated when you run the scenario.</Source>}
     </div>
   );
 }
@@ -884,7 +989,7 @@ export default function App() {
           <RouteCtx.Provider value={{ path, go }}>
             <SessionProvider>
               <NoticeProvider>
-                <Shell><Router /></Shell>
+                <MotionConfig reducedMotion="user"><Shell><Router /></Shell></MotionConfig>
               </NoticeProvider>
             </SessionProvider>
           </RouteCtx.Provider>
