@@ -44,7 +44,8 @@ const ev = (await call(B, "POST", `/v1/rooms/${room.id}/evidence`, { client_requ
 await call(A, "POST", `/v1/rooms/${room.id}/evidence`, { client_request_id: randomUUID(), kind: "observed", title: "Price at the shared snapshot", summary: "YES probability from S1.", snapshot_id: snap.id, observed_field: "probability_yes" });
 await call(B, "POST", `/v1/rooms/${room.id}/challenges`, { client_request_id: randomUUID(), kind: "challenge_assumption", target_kind: "assumption", target_id: ta.assumption_ids[0], body: "Several states are already discussing calendar changes." });
 await call(A, "POST", `/v1/rooms/${room.id}/challenges`, { client_request_id: randomUUID(), kind: "dispute_evidence", target_kind: "evidence", target_id: ev.evidence_id, body: "Single poll, unknown method." });
-const sa = (await call(A, "POST", `/v1/rooms/${room.id}/scenarios`, { client_request_id: randomUUID(), name: "Poll shift to 25%", parent: { kind: "snapshot", id: snap.id }, assumptions: [{ type: "hypothetical_price", price: "0.25" }, { type: "trade", direction: "usdcToYes", amount_in_raw: "100000" }] })).json;
+const sa = (await call(A, "POST", `/v1/rooms/${room.id}/scenarios`, { client_request_id: randomUUID(), name: "Poll shift to 25%", parent: { kind: "snapshot", id: snap.id }, assumptions: [{ type: "hypothetical_price", price: "0.25" }, { type: "trade", direction: "usdcToYes", amount_in_raw: "100000" }],
+  grounding: { thesis_id: ta.thesis_id, items: [{ engine_assumption_index: 0, thesis_assumption_id: ta.assumption_ids[0], evidence_ids: [ev.evidence_id], rationale: "Smoke-test reason: 25% is where this placeholder poll would put the price." }] } })).json;
 await call(B, "POST", `/v1/rooms/${room.id}/scenarios`, { client_request_id: randomUUID(), name: "Same trade at observed price", parent: { kind: "snapshot", id: snap.id }, assumptions: [{ type: "trade", direction: "usdcToYes", amount_in_raw: "100000" }] });
 console.log("seeded room", room.id, "scenario", sa.scenario.id);
 
@@ -80,7 +81,7 @@ const expect = {
   "room-overview": ["Room summary", "Market trust", "Room theses", "Where the room disagrees", "Evidence in this room", "Room activity", "Latest snapshot", "Research progress", "OBSERVED", "CLAIM"],
   "room-theses": ["YES theses", "NO theses", "Underpriced at 17%", "ASSUMPTIONS", "challenges this assumption"],
   "room-evidence": ["Add evidence", "SOURCED", "Conviction did not verify this content"],
-  "room-lab": ["Scenario forks", "SCENARIO CONFIGURATION", "How far one trade moves the price", "Liquidity drains toward expiry", "Simulation results", "Scenario family tree", "From starting price to price after the trade", "HYPOTHETICAL", "SIMULATED"],
+  "room-lab": ["Scenario forks", "SCENARIO CONFIGURATION", "How far one trade moves the price", "Liquidity drains toward expiry", "Simulation results", "Scenario family tree", "From starting price to price after the trade", "HYPOTHETICAL", "SIMULATED", "Why these inputs?", "GROUNDING HASH", "cites disputed evidence", "UNGROUNDED", "Grounded on"],
   "room-snapshot": ["Snapshot metadata", "Captured market fields", "Integrity assessment", "Hash recompute: consistent", "Source provenance"],
   "room-activity": ["Every contribution, in order", "RECORDED"],
   "room-verify": ["consistent over", "Identity consistency", "Intent matched"],
@@ -99,6 +100,8 @@ for (const [name, path] of pages) {
     await new Promise((r) => setTimeout(r, 500));
     await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll("button")].find(b=>/^Compare [0-9]/.test(b.textContent.trim()))?.click()` });
     await new Promise((r) => setTimeout(r, 3000));
+    await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll(".fork-item")].find(b=>b.textContent.includes("Poll shift"))?.click()` }); // grounded scenario's card
+    await new Promise((r) => setTimeout(r, 800));
   }
   if (name === "room-verify") {
     await cdp("Runtime.evaluate", { expression: `[...document.querySelectorAll("button")].find(b=>/Run all checks/.test(b.textContent))?.click()` });

@@ -1,6 +1,6 @@
 # Design note: evidence → assumption → scenario (draft, not built)
 
-Status: proposal for after the hackathon. No code exists for this. Execution stays disabled and is out of scope here.
+Status: analysis step 1 (grounded scenario cards) is implemented on branch `g5-grounding` (migration 003, `routes/grounding.ts`, `app/grounding.tsx`, tests in `apps/api/test/grounding.test.ts`); not merged. Steps 2 to 4 are not built. Execution stays disabled and is out of scope here.
 
 ## Problem
 

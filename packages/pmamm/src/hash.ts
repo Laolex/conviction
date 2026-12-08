@@ -38,3 +38,26 @@ export function simInputHash(input: unknown): string {
 export function simOutputHash(output: unknown): string {
   return sha256Hex("conviction.simout.v1\n" + canonicalJson(output));
 }
+export interface GroundingHashParts {
+  /** Hex input_hash of the scenario revision this grounding is attached to (binds the grounding to exact engine inputs). */
+  revisionInputHash: string;
+  thesisId: string | null;
+  thesisRevNo: number | null;
+  items: Array<{ engineAssumptionIndex: number; thesisAssumptionId: string | null; evidenceIds: string[]; rationale: string }>;
+}
+/**
+ * Hash of a scenario grounding (G5). Kept apart from input_hash on purpose: grounding is a participant's claim about why
+ * an input was chosen, so identical engine inputs must keep identical input hashes. Items are ordered by engine index and
+ * evidence ids are sorted, so the hash does not depend on submission order. Rationale text is hashed exactly as stored.
+ */
+export function groundingHash(p: GroundingHashParts): string {
+  const items = [...p.items]
+    .sort((a, b) => a.engineAssumptionIndex - b.engineAssumptionIndex)
+    .map((i) => ({
+      engine_assumption_index: i.engineAssumptionIndex,
+      thesis_assumption_id: i.thesisAssumptionId,
+      evidence_ids: [...i.evidenceIds].sort(),
+      rationale: i.rationale,
+    }));
+  return sha256Hex("conviction.grounding.v1\n" + canonicalJson({ v: 1, revision_input_hash: p.revisionInputHash, thesis_id: p.thesisId, thesis_rev_no: p.thesisRevNo, items }));
+}

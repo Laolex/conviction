@@ -7,6 +7,7 @@ import { api, ApiFailure, crid, pct, short, usdc } from "../api";
 import { ArrowPlot, CountUp, DepthDecay, ImpactCurve, LineageTree, type CurvePoint, type TreeNode } from "../viz";
 import { Err, Note, PanelHead, Prov, Tag, copy, useAction, useSession } from "./ui";
 import { dirLabel, snapP } from "./model";
+import { GroundingCard, GroundingEditor, buildGrounding, emptyDraft, groundedOnCell, type InputRow } from "./grounding";
 
 export function Lab({ s, roomId }: { s: any; roomId: string }) {
   const { me } = useSession();
@@ -19,6 +20,7 @@ export function Lab({ s, roomId }: { s: any; roomId: string }) {
   const [selected, setSelected] = useState<string | null>(s.scenarios[s.scenarios.length - 1]?.id ?? null);
   const [compare, setCompare] = useState<string[]>([]);
   const [cmp, setCmp] = useState<any>(null);
+  const [draft, setDraft] = useState(emptyDraft());
   const act = useAction();
   const revs = s.scenarios.flatMap((sc: any) => sc.revisions.map((r: any) => ({ ...r, sc })));
   const hypo = useMemo(() => {
@@ -28,11 +30,26 @@ export function Lab({ s, roomId }: { s: any; roomId: string }) {
     return a;
   }, [usePrice, price, useScale, scale]);
   const assumptions = () => [...hypo, ...(useTrade ? [{ type: "trade", direction: dir, amount_in_raw: String(Math.round(Number(amount) * 1e6)) }] : [])];
+  // Same order as assumptions(): hypothetical inputs first, then the trade. Grounding items are keyed by input type, then mapped to these indices.
+  const inputRows: InputRow[] = useMemo(() => {
+    const rows: InputRow[] = [];
+    if (usePrice) rows.push({ type: "hypothetical_price", index: rows.length, label: `Hypothetical YES price ${(price * 100).toFixed(0)}%` });
+    if (useScale) rows.push({ type: "liquidity_scale", index: rows.length, label: `Liquidity ×${scale.toFixed(2)}` });
+    if (useTrade) rows.push({ type: "trade", index: rows.length, label: `Trade: ${dirLabel[dir]} ${amount}` });
+    return rows;
+  }, [usePrice, price, useScale, scale, useTrade, dir, amount]);
   const submit = async (reviseOf?: any) => {
-    if (reviseOf) return act.run(() => api("POST", `/v1/rooms/${roomId}/scenarios/${reviseOf.id}/revisions`, { client_request_id: crid(), assumptions: assumptions(), config: { slippage_bps: 100 } }), "New revision simulated");
+    const g = buildGrounding(draft, inputRows);
+    if (g.problem) { toast.error(g.problem); return; }
+    const grounding = g.payload ? { grounding: g.payload } : {};
+    if (reviseOf) {
+      const r = await act.run(() => api("POST", `/v1/rooms/${roomId}/scenarios/${reviseOf.id}/revisions`, { client_request_id: crid(), assumptions: assumptions(), config: { slippage_bps: 100 }, ...grounding }), "New revision simulated");
+      if (r) setDraft(emptyDraft());
+      return r;
+    }
     const [kind, id] = parent.split(":");
-    const r = await act.run(() => api("POST", `/v1/rooms/${roomId}/scenarios`, { client_request_id: crid(), name: name || "Scenario", parent: { kind: kind === "snapshot" ? "snapshot" : "scenario_revision", id }, assumptions: assumptions(), config: { slippage_bps: 100 } }), "Scenario simulated and saved");
-    if (r?.scenario?.id) { setSelected(r.scenario.id); setName(""); }
+    const r = await act.run(() => api("POST", `/v1/rooms/${roomId}/scenarios`, { client_request_id: crid(), name: name || "Scenario", parent: { kind: kind === "snapshot" ? "snapshot" : "scenario_revision", id }, assumptions: assumptions(), config: { slippage_bps: 100 }, ...grounding }), "Scenario simulated and saved");
+    if (r?.scenario?.id) { setSelected(r.scenario.id); setName(""); setDraft(emptyDraft()); }
     return r;
   };
   const runCompare = async () => { const r = await act.run(() => api("GET", `/v1/rooms/${roomId}/scenarios/compare?ids=${compare.join(",")}`)); if (r) setCmp(r); };
@@ -114,6 +131,7 @@ export function Lab({ s, roomId }: { s: any; roomId: string }) {
               <li>No other traders, no network or rent fees. Hypothetical states may not be reachable on-chain.</li>
               <li>A liquidity multiplier is hypothetical and does not represent an actual deposit. Outputs are estimates, not quotes.</li>
             </ul></div>
+            <GroundingEditor s={s} inputs={inputRows} draft={draft} setDraft={setDraft} />
             <div className="editor-actions">
               {sel && sel.author_user_id === me!.user.id && <button className="button button-secondary" disabled={act.busy} onClick={() => submit(sel)} title="Adds a revision to the selected scenario using the assumptions in this form"><GitBranch size={15} /> New revision of “{sel.name.slice(0, 24)}”</button>}
               <button className="button button-primary" disabled={act.busy || !parent} onClick={() => submit()}><Zap size={15} /> {act.busy ? "Simulating…" : "Run and save scenario"}</button>
@@ -125,7 +143,7 @@ export function Lab({ s, roomId }: { s: any; roomId: string }) {
           <LabCharts s={s} roomId={roomId} parent={parent} hypothetical={hypo} direction={dir} amount={amount} />
 
           {/* -------- saved result */}
-          <ResultsPanel sc={sel} compare={compare} setCompare={setCompare} />
+          <ResultsPanel s={s} roomId={roomId} sc={sel} compare={compare} setCompare={setCompare} />
         </div>
       </div>
 
@@ -143,6 +161,7 @@ export function Lab({ s, roomId }: { s: any; roomId: string }) {
               <tr><td>Depth L used</td>{cmp.items.map((i: any) => <td key={i.revision_id}>{Number((i.output.hypothetical_state ?? i.output.state_at_as_of).l_eff).toLocaleString()}</td>)}</tr>
               <tr><td>Trade output</td>{cmp.items.map((i: any) => <td key={i.revision_id}>{i.output.trades[0] ? <>{usdc(i.output.trades[0].out)} tokens <Prov kind="simulated" /></> : "—"}</td>)}</tr>
               <tr><td>Price after</td>{cmp.items.map((i: any) => <td key={i.revision_id}>{i.output.trades[0] ? pct(i.output.trades[0].price_after) : "—"}</td>)}</tr>
+              <tr><td>Grounded on</td>{cmp.items.map((i: any) => <td key={i.revision_id}>{groundedOnCell(i.grounding)}</td>)}</tr>
               <tr><td>Output hash</td>{cmp.items.map((i: any) => <td key={i.revision_id} className="mono">{i.output_hash.slice(0, 12)}…</td>)}</tr>
             </tbody></table>
           <ArrowPlot rows={cmp.items.map((i: any) => {
@@ -156,7 +175,7 @@ export function Lab({ s, roomId }: { s: any; roomId: string }) {
   );
 }
 
-function ResultsPanel({ sc, compare, setCompare }: { sc: any; compare: string[]; setCompare: React.Dispatch<React.SetStateAction<string[]>> }) {
+function ResultsPanel({ s, roomId, sc, compare, setCompare }: { s: any; roomId: string; sc: any; compare: string[]; setCompare: React.Dispatch<React.SetStateAction<string[]>> }) {
   const [rev, setRev] = useState<number | null>(null);
   useEffect(() => setRev(null), [sc?.id]);
   if (!sc) return <section className="panel results-panel"><PanelHead eyebrow="CALCULATED OUTPUT" title="Simulation results" right={<Tag>No scenario selected</Tag>} /><div className="empty-row">Run a scenario, or pick one in the forks list.</div></section>;
@@ -191,6 +210,7 @@ function ResultsPanel({ sc, compare, setCompare }: { sc: any; compare: string[];
           <div><span>ENGINE</span><code>{r.simulation.engine_version ?? r.engine_version}</code></div>
           <button className="button button-secondary button-small" onClick={() => copy(JSON.stringify({ scenario: sc.id, revision: r.id, input_hash: r.input_hash, output_hash: r.simulation.output_hash, engine: r.simulation.engine_version ?? r.engine_version }), "Result metadata")}><Copy size={13} /> Copy</button>
         </div>
+        <GroundingCard s={s} roomId={roomId} r={r} sc={sc} />
         <p className="footnote">Limits: {o.disclosures.join(", ").replace(/_/g, " ")}.</p>
       </>}
     </section>

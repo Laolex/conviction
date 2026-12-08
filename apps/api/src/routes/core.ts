@@ -11,6 +11,7 @@ import { appendEvent, broadcast, takePending } from "../events";
 import { providerStatus } from "../rpc";
 import { stateSummary, trustOf } from "../markets";
 import { config } from "../config";
+import { loadGroundings } from "./grounding";
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest();
 
@@ -239,6 +240,8 @@ export async function roomState(db: Db, roomId: string) {
                     'simulation',(SELECT json_build_object('id',m.id,'output',m.output,'output_hash',encode(m.output_hash,'hex'),'engine_version',m.engine_version) FROM simulations m WHERE m.revision_id=r.id LIMIT 1))
                     ORDER BY r.rev_no) FROM scenario_revisions r WHERE r.scenario_id=s.id) AS revisions
        FROM scenarios s WHERE s.room_id=$1 ORDER BY s.created_at`, [roomId]);
+  const groundings = await loadGroundings(db, scenarios.flatMap((s: any) => (s.revisions ?? []).map((r: any) => r.id)));
+  for (const s of scenarios) for (const r of s.revisions ?? []) r.grounding = groundings.get(r.id) ?? null;
   const now = Math.floor(Date.now() / 1000);
   return {
     as_of_seq: room.last_seq,

@@ -154,3 +154,7 @@ blockquote{margin:8px 0;padding:9px 12px;border-left:3px solid #43d7a055;backgro
 .hash-result{display:grid;grid-template-columns:1fr 1fr 2fr auto;gap:12px;align-items:center}
 .hash-result code{word-break:break-all}
 .integrity-item .tag,.integrity-item strong .tag{display:inline-flex!important;margin:0 0 0 6px!important;font-size:9px!important;vertical-align:middle}
+.grounding-card,.grounding-editor{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.grounding-card{border:1px solid #2a3550;border-radius:10px;padding:12px 14px;background:#ffffff05}
+.grounding-item{display:flex;flex-direction:column;gap:6px;border-top:1px solid #ffffff10;padding-top:8px}
+.grounding-item input,.grounding-item select{max-width:100%}

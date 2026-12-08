@@ -11,6 +11,7 @@ import { ApiError, bad, conflict, notFound } from "../errors";
 import { decodedJson, eligible, freshRead } from "../markets";
 import { getAccount, secondary, primary, healthy } from "../rpc";
 import { verifyChain } from "../events";
+import { groundingSchema, loadGroundings, recomputeGroundingHash, storeGrounding } from "./grounding";
 
 const assumptionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("hypothetical_price"), price: z.string().regex(/^0\.\d{1,9}$/), note: z.string().max(200).optional() }).strict(),
@@ -118,7 +119,7 @@ export function labRoutes(app: FastifyInstance, db: Db) {
     const b = parse(z.object({
       client_request_id: clientRequestId, name: z.string().trim().min(1).max(120),
       parent: z.object({ kind: z.enum(["snapshot", "scenario_revision"]), id: uuid }).strict(),
-      assumptions: z.array(assumptionSchema).max(5), config: configSchema.default({ slippage_bps: 100 }),
+      assumptions: z.array(assumptionSchema).max(5), config: configSchema.default({ slippage_bps: 100 }), grounding: groundingSchema.optional(),
     }).strict(), req.body);
     const roomId = req.params.id;
     return roomWrite(db, req, reply, roomId, b.client_request_id, b, async (c, actor) => {
@@ -137,11 +138,12 @@ export function labRoutes(app: FastifyInstance, db: Db) {
       const sc = (await c.query("INSERT INTO scenarios(room_id, name, author_user_id, author_wallet, parent_snapshot_id, parent_revision_id, root_snapshot_id) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id",
         [roomId, b.name, actor.userId, actor.wallet, parentSnap, parentRev, rootSnapshotId])).rows[0];
       const ids = await storeRevision(c, sc.id, 1, actor.userId, b.assumptions, b.config, sim);
+      const grounding = b.grounding ? await storeGrounding(c, { roomId, revisionId: ids.revision_id, revisionInputHash: sim.result.input_hash, engineAssumptionCount: b.assumptions.length, userId: actor.userId, grounding: b.grounding }) : null;
       return {
-        event: { type: parentRev ? "scenario_forked" : "scenario_created", subjectKind: "scenario", subjectId: sc.id, payload: { name: b.name, root_snapshot_id: rootSnapshotId, parent_revision_id: parentRev, output_hash: sim.result.output_hash } },
+        event: { type: parentRev ? "scenario_forked" : "scenario_created", subjectKind: "scenario", subjectId: sc.id, payload: { name: b.name, root_snapshot_id: rootSnapshotId, parent_revision_id: parentRev, output_hash: sim.result.output_hash, ...(grounding ? { grounding_hash: grounding.grounding_hash } : {}) } },
         response: {
           scenario: { id: sc.id, name: b.name, parent: b.parent, root_snapshot_id: rootSnapshotId },
-          revision: { id: ids.revision_id, rev_no: 1, assumptions: b.assumptions, config: sim.input.config, engine_version: sim.input.engine_version, input_hash: sim.result.input_hash },
+          revision: { id: ids.revision_id, rev_no: 1, assumptions: b.assumptions, config: sim.input.config, engine_version: sim.input.engine_version, input_hash: sim.result.input_hash, grounding_hash: grounding?.grounding_hash ?? null },
           simulation: { id: ids.simulation_id, output: sim.result.output, output_hash: sim.result.output_hash, provenance: { class: "simulated", inputs_observed_ref: { snapshot_id: rootSnapshotId, hash: sim.input.snapshot_hash } } },
         },
       };
@@ -149,7 +151,7 @@ export function labRoutes(app: FastifyInstance, db: Db) {
   });
 
   app.post<{ Params: { id: string; scid: string } }>("/v1/rooms/:id/scenarios/:scid/revisions", async (req, reply) => {
-    const b = parse(z.object({ client_request_id: clientRequestId, assumptions: z.array(assumptionSchema).max(5), config: configSchema.default({ slippage_bps: 100 }) }).strict(), req.body);
+    const b = parse(z.object({ client_request_id: clientRequestId, assumptions: z.array(assumptionSchema).max(5), config: configSchema.default({ slippage_bps: 100 }), grounding: groundingSchema.optional() }).strict(), req.body);
     const roomId = req.params.id;
     return roomWrite(db, req, reply, roomId, b.client_request_id, b, async (c, actor) => {
       const sc = (await c.query("SELECT * FROM scenarios WHERE id=$1", [req.params.scid])).rows[0];
@@ -158,9 +160,10 @@ export function labRoutes(app: FastifyInstance, db: Db) {
       const next = (await c.query("SELECT coalesce(max(rev_no),0)+1 AS n FROM scenario_revisions WHERE scenario_id=$1", [sc.id])).rows[0].n;
       const sim = runSim(await loadSnapshot(c, sc.root_snapshot_id), b.assumptions, b.config);
       const ids = await storeRevision(c, sc.id, next, actor.userId, b.assumptions, b.config, sim);
+      const grounding = b.grounding ? await storeGrounding(c, { roomId, revisionId: ids.revision_id, revisionInputHash: sim.result.input_hash, engineAssumptionCount: b.assumptions.length, userId: actor.userId, grounding: b.grounding }) : null;
       return {
-        event: { type: "scenario_revised", subjectKind: "scenario", subjectId: sc.id, payload: { rev_no: next, output_hash: sim.result.output_hash } },
-        response: { revision: { id: ids.revision_id, rev_no: next, input_hash: sim.result.input_hash }, simulation: { id: ids.simulation_id, output: sim.result.output, output_hash: sim.result.output_hash } },
+        event: { type: "scenario_revised", subjectKind: "scenario", subjectId: sc.id, payload: { rev_no: next, output_hash: sim.result.output_hash, ...(grounding ? { grounding_hash: grounding.grounding_hash } : {}) } },
+        response: { revision: { id: ids.revision_id, rev_no: next, input_hash: sim.result.input_hash, grounding_hash: grounding?.grounding_hash ?? null }, simulation: { id: ids.simulation_id, output: sim.result.output, output_hash: sim.result.output_hash } },
       };
     });
   });
@@ -192,7 +195,9 @@ export function labRoutes(app: FastifyInstance, db: Db) {
       return { against: base.revision_id, revision_id: r.revision_id, output_diff: keys.filter((k) => a[k] !== b2[k]).map((k) => ({ path: k, from: a[k] ?? null, to: b2[k] ?? null })) };
     });
     const snap = (await db.query("SELECT id, encode(hash,'hex') AS hash, slot::text FROM market_snapshots WHERE id=$1", [base.root_snapshot_id])).rows[0];
-    return { snapshot: snap, all_same_snapshot: true, items: ordered, deltas };
+    const groundings = await loadGroundings(db, ordered.map((r) => r.revision_id));
+    const items = ordered.map((r) => ({ ...r, grounding: groundings.get(r.revision_id) ?? null }));
+    return { snapshot: snap, all_same_snapshot: true, items, deltas };
   });
 
   // ------------------------------------------------------------------ curve preview (not stored, not hashed; labeled SIMULATED PREVIEW)
@@ -290,7 +295,9 @@ export function labRoutes(app: FastifyInstance, db: Db) {
         if (r.engine_version === engineVersion()) {
           try { rerun = simulate(new Uint8Array(snap.raw_account), r.input).output_hash === hex(r.output_hash) ? "pass" : "fail"; } catch { rerun = "fail"; }
         }
-        checks.push({ scenario_id: cur.id, rev_no: r.rev_no, input_hash: inOk ? "pass" : "fail", output_hash_recorded: outRecorded ? "pass" : "fail", engine_rerun: rerun });
+        const g = await recomputeGroundingHash(db, r.id, hex(r.input_hash)!);
+        const grounding_hash = !g ? "none" : g.stored === g.recomputed ? "pass" : "fail";
+        checks.push({ scenario_id: cur.id, rev_no: r.rev_no, input_hash: inOk ? "pass" : "fail", output_hash_recorded: outRecorded ? "pass" : "fail", grounding_hash, engine_rerun: rerun });
       }
       chain.unshift({ kind: "scenario", id: cur.id, name: cur.name, author_wallet: cur.author_wallet, revisions: revs.map((r) => ({ id: r.id, rev_no: r.rev_no, input_hash: hex(r.input_hash), output_hash: hex(r.output_hash) })) });
       if (cur.parent_revision_id) {
@@ -301,13 +308,13 @@ export function labRoutes(app: FastifyInstance, db: Db) {
       }
     }
     const snapCheck = chain[0]?.kind === "snapshot";
-    const anyFail = checks.some((c) => c.input_hash === "fail" || c.output_hash_recorded === "fail" || c.engine_rerun === "fail");
+    const anyFail = checks.some((c) => c.input_hash === "fail" || c.output_hash_recorded === "fail" || c.grounding_hash === "fail" || c.engine_rerun === "fail");
     const anyUnavailable = checks.some((c) => c.engine_rerun === "engine_unavailable");
     const result = !snapCheck || anyFail ? "inconsistent" : anyUnavailable ? "engine_unavailable" : "consistent";
     await db.query("INSERT INTO verifications(subject_kind, subject_id, verifier_version, fact_basis, corroboration, result, checks) VALUES ('scenario_lineage',$1,'api-1','conviction_recorded',NULL,$2,$3)",
       [sc.id, result, JSON.stringify(checks)]);
     return { subject_kind: "scenario_lineage", result, fact_basis: "conviction_recorded", label: "RECORDED", chain, checks,
-      meaning: "Parent links, input hashes and output hashes were recomputed by Conviction. This is a check of Conviction's records, not a chain fact." };
+      meaning: "Parent links, input hashes, output hashes and grounding hashes were recomputed by Conviction. This is a check of Conviction's records, not a chain fact." };
   });
 
   app.get<{ Params: { id: string } }>("/v1/verification/rooms/:id/chain", async (req) => {

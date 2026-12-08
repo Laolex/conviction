@@ -22,8 +22,10 @@ const safeUrl = z.string().max(2000).refine((u) => {
   } catch { return false; }
 }, "must be an https URL with a public hostname");
 
-async function ensureInRoom(c: Tx, roomId: string, table: "theses" | "evidence" | "assumptions" | "challenges", id: string): Promise<any> {
-  const sql = table === "assumptions"
+async function ensureInRoom(c: Tx, roomId: string, table: "theses" | "evidence" | "assumptions" | "challenges" | "scenario_groundings", id: string): Promise<any> {
+  const sql = table === "scenario_groundings"
+    ? "SELECT g.*, s.room_id FROM scenario_groundings g JOIN scenario_revisions r ON r.id=g.revision_id JOIN scenarios s ON s.id=r.scenario_id WHERE g.revision_id=$1"
+    : table === "assumptions"
     ? "SELECT a.*, t.room_id, t.author_user_id AS thesis_author FROM assumptions a JOIN theses t ON t.id=a.thesis_id WHERE a.id=$1"
     : `SELECT * FROM ${table} WHERE id=$1`;
   const r = (await c.query(sql, [id])).rows[0];
@@ -170,7 +172,7 @@ export function researchRoutes(app: FastifyInstance, db: Db) {
     const b = parse(z.object({
       client_request_id: clientRequestId,
       kind: z.enum(["challenge_assumption", "contradictory_evidence", "request_clarification", "dispute_evidence"]),
-      target_kind: z.enum(["assumption", "evidence", "thesis"]), target_id: uuid,
+      target_kind: z.enum(["assumption", "evidence", "thesis", "scenario_grounding"]), target_id: uuid,
       body: z.string().trim().min(1).max(4000), evidence_id: uuid.optional(),
     }).strict(), req.body);
     const ok = (b.kind === "challenge_assumption" && b.target_kind === "assumption") || (b.kind === "dispute_evidence" && b.target_kind === "evidence")
@@ -178,7 +180,7 @@ export function researchRoutes(app: FastifyInstance, db: Db) {
     if (!ok) throw bad("This challenge kind does not apply to that target.");
     const roomId = req.params.id;
     return roomWrite(db, req, reply, roomId, b.client_request_id, b, async (c, actor) => {
-      await ensureInRoom(c, roomId, b.target_kind === "thesis" ? "theses" : b.target_kind === "evidence" ? "evidence" : "assumptions", b.target_id);
+      await ensureInRoom(c, roomId, b.target_kind === "thesis" ? "theses" : b.target_kind === "evidence" ? "evidence" : b.target_kind === "scenario_grounding" ? "scenario_groundings" : "assumptions", b.target_id);
       if (b.evidence_id) await ensureInRoom(c, roomId, "evidence", b.evidence_id);
       const ch = (await c.query("INSERT INTO challenges(room_id, author_user_id, author_wallet, kind, target_kind, target_id, body, evidence_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
         [roomId, actor.userId, actor.wallet, b.kind, b.target_kind, b.target_id, b.body, b.evidence_id ?? null])).rows[0];

@@ -41,3 +41,27 @@ describe("snapshotHash (ARCH 8.2)", () => {
     expect(Buffer.from(pre.account_data_b64, "base64").length).toBe(443);
   });
 });
+import { groundingHash, simInputHash } from "../src";
+describe("groundingHash (G5)", () => {
+  const A = "11111111-1111-4111-8111-111111111111", B = "22222222-2222-4222-8222-222222222222", C = "33333333-3333-4333-8333-333333333333";
+  const base = { revisionInputHash: "ab".repeat(32), thesisId: A, thesisRevNo: 2, items: [
+    { engineAssumptionIndex: 1, thesisAssumptionId: null, evidenceIds: [C, B], rationale: "why one" },
+    { engineAssumptionIndex: 0, thesisAssumptionId: B, evidenceIds: [], rationale: "why zero" },
+  ] };
+  it("is deterministic and independent of item and evidence order", () => {
+    const shuffled = { ...base, items: [{ ...base.items[1]! }, { ...base.items[0]!, evidenceIds: [B, C] }] };
+    expect(groundingHash(base)).toBe(groundingHash(shuffled));
+    expect(groundingHash(base)).toMatch(/^[0-9a-f]{64}$/);
+  });
+  it("changes when any field changes, including the revision input hash", () => {
+    const h = groundingHash(base);
+    expect(groundingHash({ ...base, revisionInputHash: "cd".repeat(32) })).not.toBe(h);
+    expect(groundingHash({ ...base, thesisRevNo: 3 })).not.toBe(h);
+    expect(groundingHash({ ...base, thesisId: null, thesisRevNo: null })).not.toBe(h);
+    expect(groundingHash({ ...base, items: [{ ...base.items[0]!, rationale: "why one!" }, base.items[1]!] })).not.toBe(h);
+    expect(groundingHash({ ...base, items: [{ ...base.items[0]!, evidenceIds: [B] }, base.items[1]!] })).not.toBe(h);
+  });
+  it("is separated from the simulation hashes by its domain prefix", () => {
+    expect(groundingHash(base)).not.toBe(simInputHash({ v: 1, revision_input_hash: base.revisionInputHash }));
+  });
+});
