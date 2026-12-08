@@ -44,6 +44,7 @@ const ev = (await call(B, "POST", `/v1/rooms/${room.id}/evidence`, { client_requ
 await call(A, "POST", `/v1/rooms/${room.id}/evidence`, { client_request_id: randomUUID(), kind: "observed", title: "Price at the shared snapshot", summary: "YES probability from S1.", snapshot_id: snap.id, observed_field: "probability_yes" });
 await call(B, "POST", `/v1/rooms/${room.id}/challenges`, { client_request_id: randomUUID(), kind: "challenge_assumption", target_kind: "assumption", target_id: ta.assumption_ids[0], body: "Several states are already discussing calendar changes." });
 await call(A, "POST", `/v1/rooms/${room.id}/challenges`, { client_request_id: randomUUID(), kind: "dispute_evidence", target_kind: "evidence", target_id: ev.evidence_id, body: "Single poll, unknown method." });
+await call(A, "POST", `/v1/rooms/${room.id}/stated-updates`, { client_request_id: randomUUID(), thesis_id: ta.thesis_id, items: [{ evidence_id: ev.evidence_id, lr: "2", rationale: "Smoke-test ratio: this placeholder poll is twice as likely if YES." }] });
 const sa = (await call(A, "POST", `/v1/rooms/${room.id}/scenarios`, { client_request_id: randomUUID(), name: "Poll shift to 25%", parent: { kind: "snapshot", id: snap.id }, assumptions: [{ type: "hypothetical_price", price: "0.25" }, { type: "trade", direction: "usdcToYes", amount_in_raw: "100000" }],
   grounding: { thesis_id: ta.thesis_id, items: [{ engine_assumption_index: 0, thesis_assumption_id: ta.assumption_ids[0], evidence_ids: [ev.evidence_id], rationale: "Smoke-test reason: 25% is where this placeholder poll would put the price." }] } })).json;
 await call(B, "POST", `/v1/rooms/${room.id}/scenarios`, { client_request_id: randomUUID(), name: "Same trade at observed price", parent: { kind: "snapshot", id: snap.id }, assumptions: [{ type: "trade", direction: "usdcToYes", amount_in_raw: "100000" }] });
@@ -79,7 +80,7 @@ const expect = {
   "discover": ["Markets worth investigating", "CACHE", "Curated creators"],
   "rooms": ["Is AOC really at 17%?"],
   "room-overview": ["Room summary", "Market trust", "Room theses", "Where the room disagrees", "Evidence in this room", "Room activity", "Latest snapshot", "Research progress", "OBSERVED", "CLAIM"],
-  "room-theses": ["YES theses", "NO theses", "Underpriced at 17%", "ASSUMPTIONS", "challenges this assumption"],
+  "room-theses": ["YES theses", "NO theses", "Underpriced at 17%", "ASSUMPTIONS", "challenges this assumption", "Stated likelihood updates", "NOT A MARKET PROBABILITY", "Result of these stated numbers", "Outcome scorecard", "The market is not resolved"],
   "room-evidence": ["Add evidence", "SOURCED", "Conviction did not verify this content"],
   "room-lab": ["Scenario forks", "SCENARIO CONFIGURATION", "How far one trade moves the price", "Liquidity drains toward expiry", "Simulation results", "Scenario family tree", "From starting price to price after the trade", "HYPOTHETICAL", "SIMULATED", "Why these inputs?", "GROUNDING HASH", "cites disputed evidence", "UNGROUNDED", "Grounded on", "How much does this result depend on the starting price?", "AUTHOR'S VALUE", "Across 20.0% to 30.0%"],
   "room-snapshot": ["Snapshot metadata", "Captured market fields", "Integrity assessment", "Hash recompute: consistent", "Source provenance"],

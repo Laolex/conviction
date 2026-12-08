@@ -32,7 +32,7 @@ export function decodedJson(m: MarketFields) {
   };
 }
 
-async function upsert(db: Db, pda: string, slot: number, raw: Buffer, m: MarketFields, label: string) {
+export async function upsert(db: Db, pda: string, slot: number, raw: Buffer, m: MarketFields, label: string) {
   await db.query(
     `INSERT INTO markets(pda, program_id, network, market_id, authority, collateral_mint, yes_mint, no_mint, vault, name, name_truncated, start_ts, end_ts)
      VALUES ($1,$2,'solana-devnet',$3,$4,$5,$6,$7,$8,$9,$10,to_timestamp($11),to_timestamp($12)) ON CONFLICT (pda) DO NOTHING`,
@@ -47,6 +47,9 @@ async function upsert(db: Db, pda: string, slot: number, raw: Buffer, m: MarketF
      WHERE market_cache.slot <= EXCLUDED.slot`,
     [pda, slot, label, raw, JSON.stringify(decodedJson(m)), m.resolved, m.winningSide],
   );
+  // First sighting of a resolved market is recorded once (G5 step 4); the scorecard only counts what was stated before this moment.
+  if (m.resolved && (m.winningSide === 1 || m.winningSide === 2))
+    await db.query("INSERT INTO market_resolutions(market_pda, winning_side, observed_slot, rpc_label, commitment) VALUES ($1,$2,$3,$4,'confirmed') ON CONFLICT (market_pda) DO NOTHING", [pda, m.winningSide, slot, label]);
 }
 
 /** Server-side discovery: one filtered getProgramAccounts per curated authority (spike 1 / A10 resolved). Never from a browser. */

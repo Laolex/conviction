@@ -10,6 +10,7 @@ import { CountUp, DisagreementPlot, Ring, SnapshotStrip } from "../viz";
 import { Avatar, Corr, Err, Modal, NeedSignIn, Note, PageHeading, PanelHead, Prov, Tag, ago, copy, until, useAction, useRoute, useSession } from "./ui";
 import { activeAssumptions, challengesOn, evLabel, isLive, isOpen, journeySteps, latest, member, snapP, who } from "./model";
 import { Lab } from "./lab";
+import { Scorecard, StatedUpdateBox } from "./updates";
 import { SnapshotInspector } from "./snapshot";
 
 // ------------------------------------------------------------------ data: canonical state from the server, live events over WS
@@ -347,6 +348,8 @@ function SnapshotCard({ s, roomId }: { s: any; roomId: string }) {
 function ThesesTab(ctx: RoomCtx) {
   const { s } = ctx;
   return (
+    <>
+    <Scorecard s={s} roomId={ctx.roomId} />
     <div className="board">
       {(["YES", "NO"] as const).map((side) => (
         <section key={side} className="column-stack">
@@ -361,6 +364,7 @@ function ThesesTab(ctx: RoomCtx) {
         </section>
       ))}
     </div>
+    </>
   );
 }
 
@@ -393,6 +397,7 @@ function ThesisCard({ t, s, roomId, openThesis, openChallenge }: { t: any } & Ro
       {linked.length > 0 && <><div className="sub-label">EVIDENCE</div><ul className="assumption-list">{linked.map((l: any) => <li key={l.evidence_id}><Prov kind={l.e.kind} /> {l.e.title} <span className="muted">({l.stance})</span> {l.e.disputed && <Tag tone="amber">DISPUTED</Tag>}</li>)}</ul></>}
       {challengesOn(s, "thesis", t.id).map((c: any) => <ChallengeThread key={c.id} c={c} s={s} roomId={roomId} />)}
       {t.revisions.length > 1 && <details className="revisions"><summary>Earlier revisions ({t.revisions.length - 1})</summary>{t.revisions.slice(0, -1).reverse().map((x: any) => <div key={x.rev_no} className="rev-old"><b>rev {x.rev_no}</b> · {x.title} · {(x.confidence_bps / 100).toFixed(0)}% · {fmtTime(x.created_at)}<p>{x.body}</p></div>)}</details>}
+      <StatedUpdateBox t={t} s={s} roomId={roomId} />
       <div className="card-actions">
         <button className="text-button" onClick={() => openChallenge({ kind: "thesis", thesis: t })}><MessageSquare size={13} /> Ask for clarification</button>
         <LinkEvidence t={t} s={s} roomId={roomId} />

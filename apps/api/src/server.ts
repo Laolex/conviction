@@ -10,6 +10,7 @@ import { refreshMarkets, markStale } from "./markets";
 import { coreRoutes } from "./routes/core";
 import { researchRoutes } from "./routes/research";
 import { labRoutes } from "./routes/lab";
+import { updateRoutes } from "./routes/updates";
 import { wsRoutes } from "./ws";
 
 export async function build(opts: { poll?: boolean } = {}) {
@@ -45,6 +46,7 @@ export async function build(opts: { poll?: boolean } = {}) {
   coreRoutes(app, db);
   researchRoutes(app, db);
   labRoutes(app, db);
+  updateRoutes(app, db);
   wsRoutes(app, db);
 
   await checkProviders();

@@ -12,6 +12,7 @@ import { providerStatus } from "../rpc";
 import { stateSummary, trustOf } from "../markets";
 import { config } from "../config";
 import { loadGroundings } from "./grounding";
+import { loadStatedUpdates } from "./updates";
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest();
 
@@ -242,6 +243,7 @@ export async function roomState(db: Db, roomId: string) {
        FROM scenarios s WHERE s.room_id=$1 ORDER BY s.created_at`, [roomId]);
   const groundings = await loadGroundings(db, scenarios.flatMap((s: any) => (s.revisions ?? []).map((r: any) => r.id)));
   for (const s of scenarios) for (const r of s.revisions ?? []) r.grounding = groundings.get(r.id) ?? null;
+  const stated_updates = await loadStatedUpdates(db, roomId);
   const now = Math.floor(Date.now() / 1000);
   return {
     as_of_seq: room.last_seq,
@@ -256,7 +258,7 @@ export async function roomState(db: Db, roomId: string) {
     members, theses, evidence, challenges,
     // Observed P(YES) of each snapshot at its own accrual time, computed by the pinned engine (not by the browser).
     snapshots: snapshots.map((x: any) => ({ ...x, probability_yes: stateSummary(x.decoded, x.decoded.last_accrual_ts).probability_yes, l_eff_at_capture: stateSummary(x.decoded, Math.floor(new Date(x.retrieved_at).getTime() / 1000)).l_eff })),
-    scenarios,
+    scenarios, stated_updates,
   };
 }
 
