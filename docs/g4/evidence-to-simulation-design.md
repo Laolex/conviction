@@ -1,6 +1,6 @@
-# Design note: evidence → assumption → scenario (draft, not built)
+# Design note: evidence → assumption → scenario
 
-Status: analysis step 1 (grounded scenario cards) is implemented on branch `g5-grounding` (migration 003, `routes/grounding.ts`, `app/grounding.tsx`, tests in `apps/api/test/grounding.test.ts`); not merged. Step 2 (sensitivity sweep, `POST /v1/rooms/:id/scenarios/sensitivity`, grounded hypothetical price only, simulated preview) is implemented on the same branch. Steps 3 and 4 are not built. Execution stays disabled and is out of scope here.
+Status: analysis step 1 (grounded scenario cards) is implemented on branch `g5-grounding` (migration 003, `routes/grounding.ts`, `app/grounding.tsx`, tests in `apps/api/test/grounding.test.ts`); not merged. Step 2 (sensitivity sweep, `POST /v1/rooms/:id/scenarios/sensitivity`, grounded hypothetical price only, simulated preview) is implemented on the same branch. Step 3 (stated-likelihood updates, `stated-lr-v1`, exact integer arithmetic, migration 004) and step 4 (outcome scorecard, per-thesis Brier score from confidence stated before Conviction first observed the resolution, migration 005) are implemented on the same branch. None of this is merged. Execution stays disabled and is out of scope here.
 
 ## Problem
 
